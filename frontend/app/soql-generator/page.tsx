@@ -35,6 +35,18 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { SOQLHighlighter } from "@/components/ui/soql-highlighter";
 
+import { ChildDetailsDispatchCard, ChildDetailsDispatchTab } from "@/components/soql/child-details-dispatch-card";
+
+import {
+  buildChildDetailsEmailHtml,
+  buildChildDetailsEmailText,
+  buildChildDetailsPostText,
+  ChildDetailsDispatchRecord,
+  ChildDetailsDispatchStyle,
+  cleanChildDetailsCell,
+  resolveChildDetailsDispatchRecords,
+} from "@/lib/child-details-dispatch";
+
 import { useUIStore } from "@/store/ui-store";
 
 
@@ -786,21 +798,9 @@ const COMPONENT_INPUT_HEADERS = new Set([
 
 
 const CANCELLATION_QUERY_TEMPLATE = `SELECT Id, Ticket_Number_Read_Only__c, Status
-
-
-
 FROM WorkOrder
-
-
-
 WHERE Status != 'Completed' AND Ticket_Number_Read_Only__c IN (
-
-
-
 {{tickets}}
-
-
-
 )`;
 
 
@@ -826,29 +826,11 @@ const defaultTemplates: Template[] = [
 
 
     soql: `SELECT Id, Status
-
-
-
 FROM WorkOrder
-
-
-
-WHERE Status NOT IN (\'Completed\',\'Canceled\',\'Cancellation Requested\')
-
-
-
+WHERE Status NOT IN ('Completed','Canceled','Cancellation Requested')
 AND ParentWorkOrderId = null
-
-
-
 AND Ticket_Number_Read_Only__c IN (
-
-
-
 {{tickets}}
-
-
-
 )`,
 
 
@@ -6679,115 +6661,33 @@ function PasteResultCard({
 
 
 
-      <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
-
-
-
-        <div className={`flex flex-row flex-wrap gap-4 items-start justify-between`}>
-
-
-
-          <div className="flex-1 min-w-[200px]">
-
-
-
-            <div className="flex items-center gap-3">
-
-
-
-              <CardTitle className="mt-5 md:mt-6 text-lg md:text-xl font-black tracking-tight leading-tight text-foreground flex-1">{title}</CardTitle>
-
-
-
-            </div>
-
-
-
-            <p className="text-xs text-muted-foreground font-bold mt-1 uppercase tracking-widest">{subtitle}</p>
-
-
-
+      <CardHeader className="pb-3 bg-transparent p-6 relative z-10">
+        <div className="flex flex-row flex-wrap gap-3 items-start justify-between mt-5 md:mt-6">
+          <div className="flex-1 min-w-0">
+            <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground">{title}</CardTitle>
+            <p className="text-[11px] text-muted-foreground font-bold mt-1 uppercase tracking-widest">{subtitle}</p>
           </div>
-
-
-
-          <div className="flex flex-wrap items-center gap-3 mt-5 md:mt-6">
-
-
-
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
-
-
-
               variant="outline"
-
-
-
               size="sm"
-
-
-
               className="h-8 px-3 gap-1.5 text-xs font-bold border-border/70 dark:border-white/[0.08] shadow-sm bg-card/80 dark:bg-[#06070a]/80 hover:bg-surface-elevated"
-
-
-
               onClick={() => { onChange(""); }}
-
-
-
             >
-
-
-
               <Trash2 className="h-3.5 w-3.5" /> Clear
-
-
-
             </Button>
-
-
-
             <MagneticButton
-
-
-
               className="h-8 px-3 gap-2 text-xs font-bold bg-emerald-50 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 dark:hover:text-emerald-300 border border-emerald-500/20 hover:border-emerald-500/40 rounded-lg shadow-sm backdrop-blur-md"
-
-
-
               onClick={() => onCopy(transformedValue)}
-
-
-
               glowColor="rgba(16, 185, 129, 0.15)"
-
-
-
             >
-
-
-
               <Copy className="h-3.5 w-3.5" /> Copy Output
-
-
-
             </MagneticButton>
-
-
-
           </div>
-
-
-
         </div>
-
-
-
       </CardHeader>
 
-
-
-      <CardContent className="p-4 pt-0 flex-1 flex flex-col min-h-0 gap-4 relative z-10 overflow-hidden">
+      <CardContent className="p-6 pt-2 flex-1 flex flex-col min-h-0 gap-3 relative z-10 overflow-hidden">
 
 
 
@@ -7003,50 +6903,15 @@ function QueryPreviewCard({
 
 
 
-      <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
-
-
-
-        <div className={`flex flex-row flex-wrap gap-4 items-start justify-between`}>
-
-
-
-          <div className="flex-1 min-w-[200px]">
-
-
-
-            <div className="flex items-center gap-3">
-
-
-
-              <CardTitle className="mt-5 md:mt-6 text-lg md:text-xl font-black tracking-tight leading-tight text-foreground flex-1">{title}</CardTitle>
-
-
-
-            </div>
-
-
-
-            <p className="text-xs text-muted-foreground font-bold mt-1 uppercase tracking-widest">{subtitle}</p>
-
-
-
+      <CardHeader className="pb-3 bg-transparent p-6 relative z-10">
+        <div className="flex flex-row flex-wrap gap-3 items-start justify-between mt-5 md:mt-6">
+          <div className="flex-1 min-w-0">
+            <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground">{title}</CardTitle>
+            <p className="text-[11px] text-muted-foreground font-bold mt-1 uppercase tracking-widest">{subtitle}</p>
           </div>
-
-
-
-          <div className="flex flex-wrap items-center gap-3 mt-5 md:mt-6">
-
-
-
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <span className="font-black uppercase tracking-widest text-[10px] text-muted-foreground">
-
-
-
               {batches.length} batch{batches.length === 1 ? "" : "es"}
-
-
-
             </span>
 
 
@@ -7263,26 +7128,11 @@ function QueryPreviewCard({
 
 
 
-      <CardContent className="p-6 pt-5 flex-1 flex flex-col min-h-0 relative z-10">
-
-
-
+      <CardContent className="p-6 pt-2 flex-1 flex flex-col min-h-0 relative z-10">
         {batches.length > 0 ? (
-
-
-
           <div className="rounded-2xl text-foreground flex flex-col min-h-0 flex-1 overflow-hidden relative bg-transparent border-transparent shadow-none transition-all duration-300 group/glass">
-
-
-
             <div className="relative flex-1 min-h-0">
-
-
-
-                    <SOQLHighlighter query={currentBatch} className="h-full overflow-auto whitespace-pre-wrap break-words p-0 font-mono text-[13px] leading-relaxed text-slate-700 selection:bg-indigo-500/20 selection:text-indigo-900 dark:text-sky-200/90 dark:selection:text-indigo-100 custom-scrollbar" />
-
-
-
+              <SOQLHighlighter query={currentBatch} className="h-full overflow-auto whitespace-pre-wrap break-words p-0 font-mono text-xs leading-snug text-slate-700 selection:bg-indigo-500/20 selection:text-indigo-900 dark:text-sky-200/90 dark:selection:text-indigo-100 custom-scrollbar" />
             </div>
 
 
@@ -10206,203 +10056,89 @@ export default function SOQLGeneratorPage() {
 
   const customChildDetailsProcessor = React.useMemo(() => {
 
-
-
-    if (!childDetailsInput.trim()) return { output: "", count: 0, skipped: 0, debug: "" };
-
-
-
-    
-
-
+    if (!childDetailsInput.trim()) {
+      return { output: "", count: 0, skipped: 0, records: [] as ChildDetailsDispatchRecord[] };
+    }
 
     const lines = childDetailsInput.trim().split("\n");
 
-
-
     const outputLines = [];
-
-
 
     outputLines.push(`"_"	"Id"	"AccountId"	"ParentId"	"RecordTypeId"`);
 
-
-
-    
-
-
+    const headerCols = (lines[0] || "").split("\t").map((col) => cleanChildDetailsCell(col).toLowerCase());
+    const componentColIdx = headerCols.findIndex((col) => col === "component_id__c" || col === "component id");
+    const accountColIdx = headerCols.findIndex((col) => col === "parent.accountid" || col === "accountid" || col === "account id");
 
     let count = 0;
 
-
-
     let skipped = 0;
 
-
-
-    let debug = "";
-
-
-
-    
-
-
+    const records: ChildDetailsDispatchRecord[] = [];
 
     for (let i = 1; i < lines.length; i++) {
 
-
-
       const line = lines[i];
-
-
 
       if (!line || !line.trim()) continue;
 
-
-
-      
-
-
-
       const cols = line.split("\t");
-
-
 
       if (cols.length < 6) {
 
-
-
         skipped++;
-
-
-
-        debug += `❌ Line ${i + 1}: Expected 6 columns, found ${cols.length}\n`;
-
-
 
         continue;
 
-
-
       }
-
-
-
-      
-
-
 
       const underscore = cols[0] || "";
 
-
-
       const id = cols[1] || "";
-
-
 
       const accountId = cols[4] || "";
 
-
-
-      
-
-
-
       if (underscore.includes("_") && id.includes("Id")) {
-
-
 
         continue;
 
-
-
       }
-
-
-
-      
-
-
 
       if (!underscore.toLowerCase().includes("asset")) {
 
-
-
         skipped++;
-
-
-
-        debug += `❌ Line ${i + 1}: Validation Error - Not an Asset record (Found: ${underscore})\n`;
-
-
 
         continue;
 
-
-
       }
-
-
-
-      
-
-
 
       const parentId = '""';
 
-
-
       const recordTypeId = '"012Ny0000003SvrIAE"';
-
-
 
       outputLines.push(`${underscore}\t${id}\t${accountId}\t${parentId}\t${recordTypeId}`);
 
-
-
-      
-
-
-
       count++;
 
-
-
-      debug += `✅ Mapped: ${id} -> ${accountId}\n`;
-
-
+      records.push({
+        componentId: componentColIdx >= 0 ? cleanChildDetailsCell(cols[componentColIdx] || "") : "",
+        assetId: cleanChildDetailsCell(id),
+        accountId: cleanChildDetailsCell((accountColIdx >= 0 ? cols[accountColIdx] : accountId) || ""),
+      });
 
     }
 
+    return {
 
+      output: outputLines.join("\n"),
 
-    
+      count,
 
+      skipped,
 
-
-    return { 
-
-
-
-      output: outputLines.join("\n"), 
-
-
-
-      count, 
-
-
-
-      skipped, 
-
-
-
-      debug: debug || "Processing completed." 
-
-
+      records,
 
     };
-
-
 
   }, [childDetailsInput]);
 
@@ -10497,6 +10233,14 @@ export default function SOQLGeneratorPage() {
 
 
   const [childDetailsBatchIndex, setChildDetailsBatchIndex] = React.useState(0);
+
+  const [childDetailsModeTab, setChildDetailsModeTab] = React.useState<ChildDetailsDispatchTab>("email");
+
+  const [childDetailsListStyle, setChildDetailsListStyle] = React.useState<ChildDetailsDispatchStyle>("tabular");
+
+  const [customChildDetailsEmail, setCustomChildDetailsEmail] = React.useState<string | null>(null);
+
+  const [customChildDetailsPost, setCustomChildDetailsPost] = React.useState<string | null>(null);
 
 
 
@@ -12055,6 +11799,32 @@ export default function SOQLGeneratorPage() {
 
   };
 
+  const childDetailsDispatchRecords = React.useMemo(
+    () => resolveChildDetailsDispatchRecords(customChildDetailsProcessor.records, parsedTickets),
+    [customChildDetailsProcessor.records, parsedTickets]
+  );
+
+  const defaultChildDetailsEmail = React.useMemo(
+    () => buildChildDetailsEmailText(childDetailsDispatchRecords, childDetailsListStyle),
+    [childDetailsDispatchRecords, childDetailsListStyle]
+  );
+
+  const defaultChildDetailsEmailHtml = React.useMemo(
+    () => buildChildDetailsEmailHtml(childDetailsDispatchRecords, childDetailsListStyle),
+    [childDetailsDispatchRecords, childDetailsListStyle]
+  );
+
+  const defaultChildDetailsPost = React.useMemo(
+    () => buildChildDetailsPostText(childDetailsDispatchRecords, childDetailsListStyle),
+    [childDetailsDispatchRecords, childDetailsListStyle]
+  );
+
+  const childDetailsEmailText =
+    customChildDetailsEmail !== null ? customChildDetailsEmail : defaultChildDetailsEmail;
+
+  const childDetailsPostText =
+    customChildDetailsPost !== null ? customChildDetailsPost : defaultChildDetailsPost;
+
 
 
   const childDetailsComponentParse = React.useMemo(
@@ -13020,67 +12790,30 @@ export default function SOQLGeneratorPage() {
 
       if (templateId === "2") {
 
-
-
         templateSoql = `SELECT Id, Status
-
-
-
 FROM ServiceAppointment
-
-
-
 WHERE Work_Order__r.Status NOT IN ('Completed','Canceled','Cancellation Requested')
-
-
-
 AND Work_Order__r.ParentWorkOrderId = null
-
-
-
 AND Ticket_Numbers__c IN (
-
-
-
 {{tickets}}
-
-
-
 )`;
-
-
 
       } else {
 
-
-
         const template = templates.find((item) => item.id === templateId);
-
-
 
         if (!template) return [];
 
-
-
         templateSoql = template.soql;
-
-
+        if (templateId === "1") {
+          templateSoql = templateSoql.replace(/\r?\n{2,}/g, "\n");
+        }
 
       }
 
-
-
-
-
-
-
       if (parsedTickets.length === 0) {
 
-
-
-        return [templateSoql.replace("{{tickets}}", "")];
-
-
+        return [templateSoql.replace("{{tickets}}", "  // Paste tickets in Step 1 to populate batches")];
 
       }
 
@@ -17002,6 +16735,11 @@ AND Ticket_Numbers__c IN (
 
   }, [childDetailsComponentInput, childDetailsSOQLResult]);
 
+  React.useEffect(() => {
+    setCustomChildDetailsEmail(null);
+    setCustomChildDetailsPost(null);
+  }, [childDetailsInput, ticketsInput]);
+
 
 
 
@@ -17082,7 +16820,9 @@ AND Ticket_Numbers__c IN (
 
     setChildDetailsInput("");
 
+    setCustomChildDetailsEmail(null);
 
+    setCustomChildDetailsPost(null);
 
     setChildDetailsSOQLResult("");
 
@@ -17326,7 +17066,9 @@ AND Ticket_Numbers__c IN (
 
     setChildDetailsInput("");
 
+    setCustomChildDetailsEmail(null);
 
+    setCustomChildDetailsPost(null);
 
     setChildDetailsSOQLResult("");
 
@@ -20251,7 +19993,7 @@ AND Ticket_Numbers__c IN (
 
 
 
-                        className="relative flex-1 flex flex-col group rounded-2xl overflow-hidden bg-transparent min-h-[320px]"
+                        className="relative flex-1 flex flex-col group rounded-2xl overflow-hidden bg-transparent min-h-[250px]"
 
 
 
@@ -21839,237 +21581,66 @@ BSL22295338      CID-6074821`}
 
 
             {isTS && (
-
-
-
               <motion.div
-
-
-
                 key="right-col-ts"
-
-
-
                 variants={cardContainerVariants}
-
-
-
                 initial="hidden"
-
-
-
                 animate="visible"
-
-
-
                 exit="exit"
-
-
-
-                className="grid grid-cols-1 2xl:grid-cols-2 gap-6 h-full 2xl:relative 2xl:grid-rows-2 w-full"
-
-
-
+                className="grid grid-cols-1 lg:grid-cols-2 gap-5 w-full"
               >
-
-
-
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
-
-
-
+                <motion.div variants={cardItemVariants} className="h-[335px] lg:h-[355px]">
                   <QueryPreviewCard
-
-
-
                     step="STEP 2"
-
-
-
                     title="TS (Ticket Status)"
-
-
-
                     subtitle="WorkOrder query preview"
-
-
-
                     batches={workOrderPreview}
-
-
-
                     batchIndex={tsBatchIndex}
-
-
-
                     setBatchIndex={setTsBatchIndex}
-
-
-
                     className="h-full"
-
-
-
                     onCopy={handleCopy}
-
-
-
                   />
-
-
-
                 </motion.div>
 
-
-
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
-
-
-
+                <motion.div variants={cardItemVariants} className="h-[335px] lg:h-[355px]">
                   <PasteResultCard
-
-
-
                     step="PASTE"
-
-
-
                     title="Paste Ticket result"
-
-
-
                     subtitle="Transform Status to Accepted"
-
-
-
                     value={tsResultPaste}
-
-
-
                     onChange={setTsResultPaste}
-
-
-
                     transformedValue={transformStatus(tsResultPaste, "Accepted", "WorkOrder")}
-
-
-
                     className="h-full"
-
-
-
                     onCopy={handleCopy}
-
-
-
                   />
-
-
-
                 </motion.div>
 
-
-
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
-
-
-
+                <motion.div variants={cardItemVariants} className="h-[335px] lg:h-[355px]">
                   <QueryPreviewCard
-
-
-
                     step="STEP 3"
-
-
-
                     title="SA (Service Appointment)"
-
-
-
                     subtitle="ServiceAppointment query preview"
-
-
-
                     batches={serviceAppointmentPreview}
-
-
-
                     batchIndex={saBatchIndex}
-
-
-
                     setBatchIndex={setSaBatchIndex}
-
-
-
                     className="h-full"
-
-
-
                     onCopy={handleCopy}
-
-
-
                   />
-
-
-
                 </motion.div>
 
-
-
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
-
-
-
+                <motion.div variants={cardItemVariants} className="h-[335px] lg:h-[355px]">
                   <PasteResultCard
-
-
-
                     step="PASTE"
-
-
-
                     title="Paste Service Appointment result"
-
-
-
                     subtitle="Transform Status to None"
-
-
-
                     value={saResultPaste}
-
-
-
                     onChange={setSaResultPaste}
-
-
-
                     transformedValue={transformStatus(saResultPaste, "None", "ServiceAppointment")}
-
-
-
                     className="h-full"
-
-
-
                     onCopy={handleCopy}
-
-
-
                   />
-
-
-
                 </motion.div>
-
-
-
               </motion.div>
-
-
-
             )}
 
 
@@ -22084,37 +21655,23 @@ BSL22295338      CID-6074821`}
 
               <motion.div
 
-
-
                 key="right-col-child-details"
-
-
 
                 variants={cardContainerVariants}
 
-
-
                 initial="hidden"
-
-
 
                 animate="visible"
 
-
-
                 exit="exit"
 
-
-
-                className="grid grid-cols-1 2xl:grid-cols-2 gap-6 h-full 2xl:relative 2xl:grid-rows-2 w-full"
-
-
+                className="grid grid-cols-1 lg:grid-cols-2 gap-5 h-full 2xl:relative 2xl:grid-rows-2 w-full"
 
               >
 
 
 
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
+                <motion.div variants={cardItemVariants} className="h-[395px] 2xl:h-full min-h-[360px]">
 
 
 
@@ -22166,7 +21723,7 @@ BSL22295338      CID-6074821`}
 
 
 
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
+                <motion.div variants={cardItemVariants} className="h-[395px] 2xl:h-full min-h-[360px]">
 
 
 
@@ -22298,7 +21855,7 @@ BSL22295338      CID-6074821`}
 
 
 
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
+                <motion.div variants={cardItemVariants} className="h-[395px] 2xl:h-full min-h-[360px]">
 
 
 
@@ -22438,129 +21995,23 @@ BSL22295338      CID-6074821`}
 
 
 
-                <motion.div variants={cardItemVariants} className="h-[350px] 2xl:h-full min-h-[320px]">
-
-
-
-                  <Card className="flex flex-col flex-1 h-full rounded-3xl border border-slate-200/50 bg-white/20 shadow-none backdrop-blur-md dark:border-white/10 dark:bg-slate-950/45 overflow-hidden relative group transition-all duration-300">
-
-
-
-                    <div className="absolute top-3 left-4 md:top-4 md:left-6 pointer-events-none select-none z-0 opacity-100 transition-all duration-700 ease-out group-hover:translate-x-3 group-hover:scale-105 group-hover:opacity-100 origin-left">
-
-
-
-                      <span className="insight-table-watermark whitespace-nowrap text-[40px] md:text-[50px] lg:text-[60px] leading-none font-black tracking-tighter">
-
-
-
-                        DEBUG
-
-
-
-                      </span>
-
-
-
-                    </div>
-
-
-
-                    <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
-
-
-
-                      <CardTitle className="mt-5 md:mt-6 text-lg md:text-xl font-black tracking-tight leading-tight text-foreground flex-1 flex flex-wrap items-center justify-between gap-2">
-
-
-
-                        <span>Processing Status</span>
-
-
-
-                        <div className="flex flex-wrap gap-2 text-xs shrink-0">
-
-
-
-                          <span className="bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-400 px-2 py-1 rounded-md whitespace-nowrap">
-
-
-
-                            Valid: {customChildDetailsProcessor.count}
-
-
-
-                          </span>
-
-
-
-                          {customChildDetailsProcessor.skipped > 0 && (
-
-
-
-                            <span className="bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-400 px-2 py-1 rounded-md">
-
-
-
-                              Skipped: {customChildDetailsProcessor.skipped}
-
-
-
-                            </span>
-
-
-
-                          )}
-
-
-
-                        </div>
-
-
-
-                      </CardTitle>
-
-
-
-                    </CardHeader>
-
-
-
-                    <CardContent className="p-5 pt-0 space-y-4 relative z-10 flex-1 flex flex-col min-h-0">
-
-
-
-                      <Textarea
-
-
-
-                        readOnly
-
-
-
-                        value={customChildDetailsProcessor.debug || "No errors. Ready."}
-
-
-
-                        className={`flex-1 font-mono text-xs leading-relaxed rounded-xl border border-transparent bg-slate-100/40 dark:bg-black/20 dark:border dark:border-white/[0.05] shadow-none p-4 resize-none h-full min-h-0 ${customChildDetailsProcessor.skipped > 0 ? "text-red-500 focus-visible:ring-red-500/40 focus-visible:border-red-500" : "text-slate-500 focus-visible:ring-slate-500/40 focus-visible:border-slate-500"}`}
-
-
-
-                      />
-
-
-
-                    </CardContent>
-
-
-
-                  </Card>
-
-
-
+                <motion.div variants={cardItemVariants} className="h-[395px] 2xl:h-full min-h-[360px]">
+                  <ChildDetailsDispatchCard
+                    modeTab={childDetailsModeTab}
+                    onModeTabChange={setChildDetailsModeTab}
+                    listStyle={childDetailsListStyle}
+                    onListStyleChange={setChildDetailsListStyle}
+                    emailText={childDetailsEmailText}
+                    emailHtml={defaultChildDetailsEmailHtml}
+                    postText={childDetailsPostText}
+                    isCustomEmail={customChildDetailsEmail !== null}
+                    isCustomPost={customChildDetailsPost !== null}
+                    onCustomEmailChange={setCustomChildDetailsEmail}
+                    onCustomPostChange={setCustomChildDetailsPost}
+                    recordCount={childDetailsDispatchRecords.length}
+                    onCopy={handleCopy}
+                  />
                 </motion.div>
-
-
 
               </motion.div>
 
@@ -29096,139 +28547,7 @@ BSL22295338      CID-6074821`}
 
                 </motion.div>
 
-
-
-                
-
-
-
-                <motion.div variants={cardItemVariants}>
-
-
-
-                  <Card className="flex flex-col flex-1 min-h-[320px] h-[350px] 2xl:h-full rounded-3xl border border-border/80 dark:border-white/[0.08] bg-card/50 dark:bg-[#0b0c10]/45 shadow-xl dark:shadow-[0_20px_50px_rgba(0,0,0,0.4)] backdrop-blur-md overflow-hidden relative group transition-all duration-300">
-
-
-
-                    <div className="absolute top-3 left-4 md:top-4 md:left-6 pointer-events-none select-none z-0 opacity-100 transition-all duration-700 ease-out group-hover:translate-x-3 group-hover:scale-105 group-hover:opacity-100 origin-left">
-
-
-
-                      <span className="insight-table-watermark whitespace-nowrap text-[40px] md:text-[50px] lg:text-[60px] leading-none font-black tracking-tighter">
-
-
-
-                        DEBUG
-
-
-
-                      </span>
-
-
-
-                    </div>
-
-
-
-                    <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
-
-
-
-                      <CardTitle className="mt-5 md:mt-6 text-lg md:text-xl font-black tracking-tight leading-tight text-foreground flex-1 flex flex-wrap items-center justify-between gap-2">
-
-
-
-                        <span>Processing Status</span>
-
-
-
-                        <div className="flex flex-wrap gap-2 text-xs shrink-0">
-
-
-
-                          <span className="bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-400 px-2 py-1 rounded-md whitespace-nowrap">
-
-
-
-                            Valid: {customChildDetailsProcessor.count}
-
-
-
-                          </span>
-
-
-
-                          {customChildDetailsProcessor.skipped > 0 && (
-
-
-
-                            <span className="bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-400 px-2 py-1 rounded-md">
-
-
-
-                              Skipped: {customChildDetailsProcessor.skipped}
-
-
-
-                            </span>
-
-
-
-                          )}
-
-
-
-                        </div>
-
-
-
-                      </CardTitle>
-
-
-
-                    </CardHeader>
-
-
-
-                    <CardContent className="p-5 pt-0 space-y-4 relative z-10 flex-1 flex flex-col min-h-0">
-
-
-
-                      <Textarea
-
-
-
-                        readOnly
-
-
-
-                        value={customChildDetailsProcessor.debug || "No errors. Ready."}
-
-
-
-                        className={`flex-1 font-mono text-xs leading-relaxed rounded-xl border border-transparent bg-slate-100/40 dark:bg-black/20 dark:border dark:border-white/[0.05] shadow-none p-4 resize-none h-full min-h-0 ${customChildDetailsProcessor.skipped > 0 ? "text-red-500 focus-visible:ring-red-500/40 focus-visible:border-red-500" : "text-slate-500 focus-visible:ring-slate-500/40 focus-visible:border-slate-500"}`}
-
-
-
-                      />
-
-
-
-                    </CardContent>
-
-
-
-                  </Card>
-
-
-
-                </motion.div>
-
-
-
               </div>
-
-
 
             )}
 
