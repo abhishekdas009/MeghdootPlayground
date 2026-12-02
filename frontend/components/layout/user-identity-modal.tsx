@@ -10,15 +10,21 @@ import {
   X,
   RefreshCw,
   ArrowRight,
-  Sparkles,
   Users,
   AlertCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
-import { useUIStore, type CaseOwnerSummary } from "@/store/ui-store";
+import {
+  useUIStore,
+  PERMANENT_LEADERSHIP_USERS,
+  type CaseOwnerSummary,
+  type PermanentWorkspaceUser,
+} from "@/store/ui-store";
 import { cn } from "@/lib/utils";
 import { EASE_120HZ } from "@/lib/motion";
+
+type SelectableUser = CaseOwnerSummary | PermanentWorkspaceUser;
 
 function getOwnerInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -71,20 +77,35 @@ export function UserIdentityModal() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [userModalOpen, dismissUserModalForSession]);
 
-  const filteredOwners = React.useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query) return owners;
-    return owners.filter(
-      (owner) =>
-        owner.name.toLowerCase().includes(query) ||
-        owner.ownerId.toLowerCase().includes(query)
+  const allUsers = React.useMemo<SelectableUser[]>(() => {
+    const leadKeys = new Set(
+      PERMANENT_LEADERSHIP_USERS.map((u) => u.name.trim().toLowerCase())
     );
-  }, [owners, searchQuery]);
+    const seenNames = new Set(leadKeys);
+    const remainingOwners: CaseOwnerSummary[] = [];
 
-  const handleSelectOwner = React.useCallback(
-    (owner: CaseOwnerSummary) => {
-      setActiveUser({ id: owner.id, name: owner.name, ownerId: owner.ownerId });
-      toast.success(`Signed in as ${owner.name}`, {
+    for (const owner of owners) {
+      const key = owner.name.trim().toLowerCase();
+      if (!seenNames.has(key)) {
+        seenNames.add(key);
+        remainingOwners.push(owner);
+      }
+    }
+
+    remainingOwners.sort((a, b) => a.name.localeCompare(b.name));
+    return [...PERMANENT_LEADERSHIP_USERS, ...remainingOwners];
+  }, [owners]);
+
+  const filteredUsers = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return allUsers;
+    return allUsers.filter((user) => user.name.toLowerCase().includes(query));
+  }, [allUsers, searchQuery]);
+
+  const handleSelectUser = React.useCallback(
+    (user: SelectableUser) => {
+      setActiveUser({ id: user.id, name: user.name, ownerId: user.ownerId });
+      toast.success(`Signed in as ${user.name}`, {
         description: askNameOnStart
           ? "Printed vertically on the right edge • Will ask again next session"
           : "Printed vertically on the right edge • Saved for future launches",
@@ -92,6 +113,51 @@ export function UserIdentityModal() {
     },
     [setActiveUser, askNameOnStart]
   );
+
+  const renderUserOption = (user: SelectableUser) => {
+    const isSelected =
+      (activeUserId && user.id === activeUserId) ||
+      (user.ownerId && activeUserOwnerId && user.ownerId === activeUserOwnerId) ||
+      (!activeUserOwnerId &&
+        activeUserName.toLowerCase() === user.name.toLowerCase());
+
+    return (
+      <button
+        key={user.id}
+        type="button"
+        onClick={() => handleSelectUser(user)}
+        aria-pressed={Boolean(isSelected)}
+        className={cn(
+          "group w-full flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50",
+          isSelected
+            ? "border-sky-500/60 bg-sky-500/10 dark:bg-sky-500/15 shadow-sm shadow-sky-500/10"
+            : "border-slate-200/80 dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.02] hover:border-sky-400/50 hover:bg-sky-500/[0.06] dark:hover:bg-white/[0.06]"
+        )}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={cn(
+              "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-black tracking-tight transition-colors",
+              isSelected
+                ? "bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm shadow-sky-500/30"
+                : "bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 group-hover:bg-sky-500/15 group-hover:text-sky-600 dark:group-hover:text-sky-300"
+            )}
+          >
+            {getOwnerInitials(user.name)}
+          </div>
+          <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
+            {user.name}
+          </span>
+        </div>
+
+        {isSelected ? (
+          <Check className="h-4 w-4 shrink-0 text-sky-500" />
+        ) : (
+          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 opacity-0 -translate-x-1 transition-transform duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-hover:text-sky-500" />
+        )}
+      </button>
+    );
+  };
 
   if (!userModalOpen) return null;
 
@@ -138,12 +204,9 @@ export function UserIdentityModal() {
                   >
                     Who is using Meghdoot today?
                   </h2>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 whitespace-nowrap shrink-0">
-                    <Sparkles className="h-2.5 w-2.5" /> Case Owners
-                  </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Choose your name from active Case Owners to display it vertically along the workspace edge.
+                  Choose your name to display it vertically along the workspace edge.
                 </p>
               </div>
             </div>
@@ -180,129 +243,72 @@ export function UserIdentityModal() {
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && filteredOwners.length > 0) {
+                  const firstMatch = filteredUsers[0];
+                  if (event.key === "Enter" && firstMatch) {
                     event.preventDefault();
-                    handleSelectOwner(filteredOwners[0]!);
+                    handleSelectUser(firstMatch);
                   }
                 }}
-                placeholder="Search active Case Owner name or Owner ID..."
+                placeholder="Search name..."
                 className="pl-10 h-10 min-h-10 text-xs font-semibold rounded-xl"
               />
             </div>
           </div>
 
-          {/* Active Owners List */}
-          <div className="flex-1 overflow-y-auto px-6 py-2 space-y-2 min-h-[200px] max-h-[340px] no-scrollbar">
-            {loadState === "loading" && owners.length === 0 ? (
-              <div className="space-y-2 py-2">
-                {Array.from({ length: 4 }).map((_, index) => (
+          {/* Names List */}
+          <div className="flex-1 overflow-y-auto px-6 py-2 space-y-2 min-h-[140px] max-h-[340px] no-scrollbar">
+            {filteredUsers.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
+                <Search className="h-6 w-6 text-slate-400 mb-2" />
+                <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  No name matched &ldquo;{searchQuery}&rdquo;
+                </p>
+              </div>
+            ) : (
+              filteredUsers.map(renderUserOption)
+            )}
+
+            {loadState === "loading" && owners.length === 0 && (
+              <div className="space-y-2 pt-1">
+                {Array.from({ length: 2 }).map((_, index) => (
                   <div
                     key={index}
                     className="h-14 w-full rounded-2xl border border-slate-200/60 dark:border-white/[0.06] bg-slate-100/70 dark:bg-white/[0.03] animate-pulse"
                   />
                 ))}
               </div>
-            ) : loadState === "error" && owners.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 px-4 text-center rounded-2xl border border-dashed border-rose-300/60 dark:border-rose-500/25 bg-rose-500/[0.04]">
-                <AlertCircle className="h-7 w-7 text-rose-500 mb-2" />
+            )}
+
+            {loadState === "error" && owners.length === 0 && (
+              <div className="flex flex-col items-center justify-center py-4 px-4 text-center rounded-2xl border border-dashed border-rose-300/60 dark:border-rose-500/25 bg-rose-500/[0.04]">
+                <AlertCircle className="h-5 w-5 text-rose-500 mb-1" />
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                  Unable to load Case Owners from database
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  Check that PostgreSQL is running, then click retry.
+                  Unable to load additional names from database
                 </p>
                 <button
                   type="button"
                   onClick={() => void refreshCaseOwners()}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 px-3 py-1.5 text-xs font-bold transition-colors"
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 px-3 py-1 text-xs font-bold transition-colors"
                 >
                   <RefreshCw className="h-3.5 w-3.5" /> Retry
                 </button>
               </div>
-            ) : owners.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 px-4 text-center rounded-2xl border border-dashed border-slate-200 dark:border-white/10 bg-slate-50/40 dark:bg-white/[0.02]">
-                <Users className="h-7 w-7 text-sky-500 mb-2" />
-                <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                  No active Case Owners found
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
-                  Add or activate employee Case Owners in Case Assignment inside SOQL Generator to choose your name here.
-                </p>
+            )}
+
+            {loadState === "ready" && owners.length === 0 && !searchQuery.trim() && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl border border-dashed border-slate-200 dark:border-white/10 bg-slate-50/40 dark:bg-white/[0.02]">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <Users className="h-3.5 w-3.5 text-sky-500 shrink-0" />
+                  Manage team roster in SOQL Generator
+                </span>
                 <Link
                   href="/soql-generator"
                   onClick={dismissUserModalForSession}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 px-3 py-1.5 text-xs font-bold transition-colors"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-300 hover:underline shrink-0"
                 >
-                  Open Case Owners Setup <ArrowRight className="h-3.5 w-3.5" />
+                  Open <ArrowRight className="h-3 w-3" />
                 </Link>
               </div>
-            ) : filteredOwners.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
-                <Search className="h-6 w-6 text-slate-400 mb-2" />
-                <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  No Case Owner matched &ldquo;{searchQuery}&rdquo;
-                </p>
-              </div>
-            ) : (
-              filteredOwners.map((owner) => {
-                const isSelected =
-                  (activeUserId && owner.id === activeUserId) ||
-                  (activeUserOwnerId && owner.ownerId === activeUserOwnerId) ||
-                  (!activeUserOwnerId &&
-                    activeUserName.toLowerCase() === owner.name.toLowerCase());
-
-                return (
-                  <button
-                    key={owner.id}
-                    type="button"
-                    onClick={() => handleSelectOwner(owner)}
-                    aria-pressed={isSelected}
-                    className={cn(
-                      "group w-full flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50",
-                      isSelected
-                        ? "border-sky-500/60 bg-sky-500/10 dark:bg-sky-500/15 shadow-sm shadow-sky-500/10"
-                        : "border-slate-200/80 dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.02] hover:border-sky-400/50 hover:bg-sky-500/[0.06] dark:hover:bg-white/[0.06]"
-                    )}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={cn(
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-black tracking-tight transition-colors",
-                          isSelected
-                            ? "bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm shadow-sky-500/30"
-                            : "bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 group-hover:bg-sky-500/15 group-hover:text-sky-600 dark:group-hover:text-sky-300"
-                        )}
-                      >
-                        {getOwnerInitials(owner.name)}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                            {owner.name}
-                          </span>
-                          {isSelected && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-sky-600 dark:text-sky-300">
-                              <Check className="h-2.5 w-2.5" /> Selected
-                            </span>
-                          )}
-                        </div>
-                        <span className="block truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                          {owner.ownerId}
-                        </span>
-                      </div>
-                    </div>
-
-                    <ArrowRight
-                      className={cn(
-                        "h-4 w-4 shrink-0 transition-transform duration-150",
-                        isSelected
-                          ? "text-sky-500 translate-x-0"
-                          : "text-slate-400 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-hover:text-sky-500"
-                      )}
-                    />
-                  </button>
-                );
-              })
             )}
           </div>
 

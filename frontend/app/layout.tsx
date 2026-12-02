@@ -54,7 +54,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
-      <body className={`${inter.variable} bg-background font-sans text-foreground antialiased`}>
+      <body
+        className={`${inter.variable} bg-background font-sans text-foreground antialiased`}
+        suppressHydrationWarning
+      >
         <AppProviders>
           <Shell>{children}</Shell>
         </AppProviders>

@@ -10,6 +10,42 @@ export interface CaseOwnerSummary {
   isActive: boolean;
 }
 
+export interface PermanentWorkspaceUser {
+  id: string;
+  name: string;
+  ownerId: string;
+  roleLabel: string;
+  isActive: boolean;
+  isPermanentLead: true;
+}
+
+export const PERMANENT_LEADERSHIP_USERS: PermanentWorkspaceUser[] = [
+  {
+    id: "permanent-soumyakanta",
+    name: "Soumyakanta",
+    ownerId: "",
+    roleLabel: "Manager",
+    isActive: true,
+    isPermanentLead: true,
+  },
+  {
+    id: "permanent-hemal",
+    name: "Hemal",
+    ownerId: "",
+    roleLabel: "Senior Executive",
+    isActive: true,
+    isPermanentLead: true,
+  },
+  {
+    id: "permanent-shalini",
+    name: "Shalini",
+    ownerId: "",
+    roleLabel: "Senior Executive",
+    isActive: true,
+    isPermanentLead: true,
+  },
+];
+
 export function normalizeCaseOwnerRecords(rawOwners: unknown): CaseOwnerSummary[] {
   if (!Array.isArray(rawOwners)) return [];
   const records: CaseOwnerSummary[] = [];
@@ -118,6 +154,25 @@ function resolveSyncedUser(
   const { activeUserId, activeUserName, activeUserOwnerId } = current;
   if (!activeUserId && !activeUserOwnerId && !activeUserName) {
     return { activeUserId: "", activeUserName: "", activeUserOwnerId: "", changed: false };
+  }
+
+  const permanentMatch = PERMANENT_LEADERSHIP_USERS.find(
+    (lead) =>
+      (activeUserId && lead.id === activeUserId) ||
+      (!activeUserOwnerId && activeUserName.toLowerCase() === lead.name.toLowerCase())
+  );
+  if (permanentMatch) {
+    const changed =
+      permanentMatch.id !== activeUserId ||
+      permanentMatch.name !== activeUserName ||
+      permanentMatch.ownerId !== activeUserOwnerId;
+
+    return {
+      activeUserId: permanentMatch.id,
+      activeUserName: permanentMatch.name,
+      activeUserOwnerId: permanentMatch.ownerId,
+      changed,
+    };
   }
 
   const activeOwners = owners.filter((owner) => owner.isActive);

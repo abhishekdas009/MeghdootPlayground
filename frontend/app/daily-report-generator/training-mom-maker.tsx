@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   Calendar,
   Clock,
   User,
+  UserCheck,
   Plus,
   Trash2,
   Users,
@@ -30,14 +32,25 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  Search,
+  RefreshCw,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useUIStore, type CaseOwnerSummary } from "@/store/ui-store";
 
 export interface Attendee {
   id: string;
   name: string;
   code: string;
   email: string;
+}
+
+export interface Trainer {
+  id: string;
+  name: string;
+  ownerId?: string;
+  isCustom?: boolean;
 }
 
 export interface TopicSubsection {
@@ -51,51 +64,61 @@ export interface TopicModule {
   subsections?: TopicSubsection[];
 }
 
+export interface TopicSection {
+  id: "sde" | "cp" | "fsl";
+  heading: string;
+  accentColor: string;
+  bgColor: string;
+  textColor: string;
+  badgeClass: string;
+  modules: TopicModule[];
+}
+
 export const SDE_BASE_TOPICS: TopicModule[] = [
   {
-    title: "Home",
+    title: "1. Home",
     points: [
       "Overview of the Home page and navigation.",
       "Key dashboard components and shortcuts.",
     ],
   },
   {
-    title: "Account",
+    title: "2. Account",
     points: [
       "Account creation and management.",
       "Understanding account-related fields and hierarchy.",
     ],
   },
   {
-    title: "Asset",
+    title: "3. Asset",
     points: [
       "Asset creation and maintenance.",
       "Asset relationships and important asset-level details.",
     ],
   },
   {
-    title: "Report",
+    title: "4. Report",
     points: [
       "Report generation and usage.",
       "Filtering, exporting, and analyzing report data.",
     ],
   },
   {
-    title: "Ticket",
+    title: "5. Ticket",
     points: [
       "Ticket creation and lifecycle.",
       "Ticket status flow and key operational processes.",
     ],
   },
   {
-    title: "FGR",
+    title: "6. FGR",
     points: [
       "Overview of FGR process.",
       "Usage and important business scenarios.",
     ],
   },
   {
-    title: "Contact",
+    title: "7. Contact",
     points: [
       "Contact creation and management.",
       "Linking contacts with accounts and assets.",
@@ -138,7 +161,7 @@ export const CP_BASE_TOPICS: TopicModule[] = [
   {
     title: "5. Asset Management",
     points: [
-      "product registration process",
+      "Product registration process",
       "Asset details overview",
       "Asset transfer process",
     ],
@@ -161,7 +184,7 @@ export const CP_BASE_TOPICS: TopicModule[] = [
 
 export const FSL_APP_TOPICS: TopicModule[] = [
   {
-    title: "FSL App",
+    title: "1. FSL App",
     points: [
       "Ticket acceptance",
       "Work Started process",
@@ -171,7 +194,7 @@ export const FSL_APP_TOPICS: TopicModule[] = [
     ],
     subsections: [
       {
-        title: "1.1. Bundle Ticket Process",
+        title: "1.1 Bundle Ticket Process",
         points: [
           "Creating Bundle (BLK) tickets",
           "Bundle process using the FSL App",
@@ -999,6 +1022,417 @@ export function TrainingTimePickerSection({
   );
 }
 
+function getTrainerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
+}
+
+function isOwnerSelectedAsTrainer(trainers: Trainer[], owner: CaseOwnerSummary): boolean {
+  const ownerNameKey = owner.name.trim().toLowerCase();
+  return trainers.some(
+    (t) =>
+      t.id === owner.id ||
+      (Boolean(t.ownerId) && t.ownerId === owner.ownerId) ||
+      t.name.trim().toLowerCase() === ownerNameKey
+  );
+}
+
+export function TrainerMultiSelect({
+  trainers,
+  onChange,
+}: {
+  trainers: Trainer[];
+  onChange: React.Dispatch<React.SetStateAction<Trainer[]>>;
+}) {
+  const caseOwnersList = useUIStore((s) => s.caseOwnersList);
+  const caseOwnersLoadState = useUIStore((s) => s.caseOwnersLoadState);
+  const refreshCaseOwners = useUIStore((s) => s.refreshCaseOwners);
+
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [showOfflineOwners, setShowOfflineOwners] = React.useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    void refreshCaseOwners();
+  }, [refreshCaseOwners]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    const focusTimer = window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 40);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+      window.clearTimeout(focusTimer);
+    };
+  }, [isOpen]);
+
+  const activeOwners = React.useMemo(
+    () => caseOwnersList.filter((owner) => owner.isActive),
+    [caseOwnersList]
+  );
+
+  const inactiveCount = caseOwnersList.length - activeOwners.length;
+
+  const visibleOwners = React.useMemo(() => {
+    const base =
+      showOfflineOwners || activeOwners.length === 0 ? caseOwnersList : activeOwners;
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return base;
+    return base.filter(
+      (owner) =>
+        owner.name.toLowerCase().includes(query) ||
+        owner.ownerId.toLowerCase().includes(query)
+    );
+  }, [caseOwnersList, activeOwners, showOfflineOwners, searchQuery]);
+
+  const handleToggleOwner = (owner: CaseOwnerSummary) => {
+    const ownerNameKey = owner.name.trim().toLowerCase();
+    onChange((prev) => {
+      if (isOwnerSelectedAsTrainer(prev, owner)) {
+        return prev.filter(
+          (t) =>
+            t.id !== owner.id &&
+            (!t.ownerId || t.ownerId !== owner.ownerId) &&
+            t.name.trim().toLowerCase() !== ownerNameKey
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: owner.id,
+          name: owner.name,
+          ownerId: owner.ownerId,
+        },
+      ];
+    });
+  };
+
+  const handleRemoveTrainer = (e: React.MouseEvent, trainerId: string) => {
+    e.stopPropagation();
+    onChange((prev) => prev.filter((t) => t.id !== trainerId));
+  };
+
+  const trimmedSearch = searchQuery.trim();
+  const hasExactMatch =
+    Boolean(trimmedSearch) &&
+    (caseOwnersList.some(
+      (o) => o.name.trim().toLowerCase() === trimmedSearch.toLowerCase()
+    ) ||
+      trainers.some(
+        (t) => t.name.trim().toLowerCase() === trimmedSearch.toLowerCase()
+      ));
+
+  const handleAddCustomTrainer = () => {
+    if (!trimmedSearch || hasExactMatch) return;
+    onChange((prev) => [
+      ...prev,
+      {
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: trimmedSearch,
+        isCustom: true,
+      },
+    ]);
+    setSearchQuery("");
+  };
+
+  return (
+    <div ref={containerRef} className="relative space-y-2">
+      {/* Header Label */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground flex items-center gap-1.5 whitespace-nowrap shrink-0">
+          <UserCheck className="h-3.5 w-3.5 text-sky-500 shrink-0" />
+          <span>Trainer Name(s)</span>
+          {trainers.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[10px] font-black">
+              {trainers.length}
+            </span>
+          )}
+        </label>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] text-sky-500 font-semibold lowercase whitespace-nowrap">
+            (from case owners)
+          </span>
+          <button
+            type="button"
+            onClick={() => void refreshCaseOwners()}
+            disabled={caseOwnersLoadState === "loading"}
+            className="text-muted-foreground hover:text-sky-500 transition-colors disabled:opacity-50"
+            title="Refresh Case Owners table"
+            aria-label="Refresh Case Owners table"
+          >
+            <RefreshCw
+              className={cn(
+                "h-3 w-3",
+                caseOwnersLoadState === "loading" && "animate-spin"
+              )}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Multi-Select Trigger & Selected Pills */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setIsOpen((prev) => !prev);
+          }
+        }}
+        className={cn(
+          "min-h-[40px] w-full rounded-xl border bg-surface-recessed/60 dark:bg-[#06070a] px-3 py-1.5 shadow-inner transition-all cursor-pointer flex items-center justify-between gap-2",
+          isOpen
+            ? "border-sky-500 ring-2 ring-sky-500/25"
+            : "border-border/70 dark:border-white/[0.08] hover:border-sky-500/40"
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+          {trainers.length === 0 ? (
+            <span className="text-xs font-medium text-muted-foreground/80 truncate py-0.5">
+              Select one or more trainers from Case Owners...
+            </span>
+          ) : (
+            trainers.map((trainer) => (
+              <span
+                key={trainer.id}
+                className="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-lg bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 text-[11px] font-bold"
+              >
+                <span className="truncate max-w-[160px]">{trainer.name}</span>
+                <button
+                  type="button"
+                  onClick={(e) => handleRemoveTrainer(e, trainer.id)}
+                  className="h-4 w-4 rounded-md hover:bg-sky-500/25 flex items-center justify-center text-sky-600 dark:text-sky-300 transition-colors"
+                  title={`Remove ${trainer.name}`}
+                  aria-label={`Remove ${trainer.name}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-150",
+            isOpen && "rotate-180 text-sky-500"
+          )}
+        />
+      </div>
+
+      {/* Clear Selected Trainers */}
+      {trainers.length > 0 && (
+        <div className="flex justify-end pt-0.5">
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            className="text-[10px] font-bold text-rose-500 hover:text-rose-400 transition-colors"
+          >
+            Clear ({trainers.length})
+          </button>
+        </div>
+      )}
+
+      {/* Searchable Multi-Select Case Owners Popover */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -6 }}
+            transition={{ duration: 0.15 }}
+            className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl p-3 shadow-2xl border bg-white dark:bg-[#090d16] border-slate-200/90 dark:border-white/15 space-y-2.5"
+          >
+            {/* Search Input */}
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (visibleOwners.length === 1 && visibleOwners[0]) {
+                      handleToggleOwner(visibleOwners[0]);
+                    } else if (visibleOwners.length === 0 && trimmedSearch && !hasExactMatch) {
+                      handleAddCustomTrainer();
+                    }
+                  }
+                }}
+                placeholder="Search Case Owners or type trainer name..."
+                className="h-8 pl-8 pr-8 text-xs rounded-xl bg-surface-recessed/70 dark:bg-[#06070a] border-border/70 dark:border-white/[0.08]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2 h-5 w-5 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {/* Meta Bar */}
+            <div className="flex items-center justify-between gap-2 px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <span>
+                Case Owners ({visibleOwners.length})
+              </span>
+              <div className="flex items-center gap-2">
+                {inactiveCount > 0 && activeOwners.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowOfflineOwners((prev) => !prev)}
+                    className={cn(
+                      "px-1.5 py-0.5 rounded-md border transition-colors normal-case font-semibold",
+                      showOfflineOwners
+                        ? "bg-sky-500/15 text-sky-500 border-sky-500/30"
+                        : "border-border/60 text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {showOfflineOwners ? "Hide" : "Show"} offline ({inactiveCount})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  className="text-sky-500 hover:text-sky-400 font-extrabold normal-case"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+
+            {/* Case Owners List */}
+            <div className="max-h-[210px] overflow-y-auto space-y-1 pr-0.5">
+              {caseOwnersLoadState === "loading" && caseOwnersList.length === 0 ? (
+                <div className="py-6 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-500" />
+                  <span>Loading Case Owners...</span>
+                </div>
+              ) : caseOwnersList.length === 0 ? (
+                <div className="py-4 px-3 text-center rounded-xl border border-dashed border-border/70 space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    {caseOwnersLoadState === "error"
+                      ? "Unable to load Case Owners from database."
+                      : "No Case Owners found in database."}
+                  </p>
+                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => void refreshCaseOwners()}
+                      className="px-2.5 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-500 text-[11px] font-bold"
+                    >
+                      Retry
+                    </button>
+                    <Link
+                      href="/soql-generator"
+                      className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-[11px] font-bold"
+                    >
+                      Open Case Owners
+                    </Link>
+                  </div>
+                </div>
+              ) : visibleOwners.length === 0 ? (
+                <div className="py-4 text-center text-xs text-muted-foreground">
+                  No Case Owner matched &ldquo;{searchQuery}&rdquo;
+                </div>
+              ) : (
+                visibleOwners.map((owner) => {
+                  const selected = isOwnerSelectedAsTrainer(trainers, owner);
+                  return (
+                    <button
+                      key={owner.id}
+                      type="button"
+                      onClick={() => handleToggleOwner(owner)}
+                      className={cn(
+                        "w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left transition-all border",
+                        selected
+                          ? "bg-sky-500/15 border-sky-500/40 text-foreground"
+                          : "bg-transparent border-transparent hover:bg-muted/60 dark:hover:bg-white/[0.04] text-foreground"
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={cn(
+                            "h-4 w-4 rounded-md border flex items-center justify-center shrink-0 transition-colors",
+                            selected
+                              ? "bg-sky-500 border-sky-500 text-white"
+                              : "border-border/80 dark:border-white/20 bg-background/50"
+                          )}
+                        >
+                          {selected && <Check className="h-3 w-3" />}
+                        </span>
+                        <span
+                          className={cn(
+                            "h-7 w-7 rounded-lg text-[10px] font-black flex items-center justify-center shrink-0",
+                            selected
+                              ? "bg-sky-500/20 text-sky-600 dark:text-sky-300"
+                              : "bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {getTrainerInitials(owner.name)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold truncate">
+                              {owner.name}
+                            </span>
+                            {!owner.isActive && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-muted text-muted-foreground">
+                                Offline
+                              </span>
+                            )}
+                          </div>
+                          <span className="block text-[10px] font-mono text-muted-foreground truncate">
+                            {owner.ownerId}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Optional Custom Trainer Fallback */}
+            {trimmedSearch && !hasExactMatch && (
+              <button
+                type="button"
+                onClick={handleAddCustomTrainer}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 text-xs font-bold transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add &ldquo;{trimmedSearch}&rdquo; as trainer</span>
+              </button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export function TrainingMOMMaker() {
   // Mode: SDE or CP
   const [trainingMode, setTrainingMode] = React.useState<"SDE" | "CP">("SDE");
@@ -1029,6 +1463,9 @@ export function TrainingMOMMaker() {
     return "11:00 AM - 12:30 PM";
   }, [startTime, endTime]);
 
+  // Trainers (multi-select from Case Owners)
+  const [trainers, setTrainers] = React.useState<Trainer[]>([]);
+
   // Attendees list
   const [attendees, setAttendees] = React.useState<Attendee[]>([
     { id: "1", name: "", code: "", email: "" },
@@ -1043,28 +1480,75 @@ export function TrainingMOMMaker() {
   // Collapsible Curriculum summary state for clean UI
   const [isCurriculumOpen, setIsCurriculumOpen] = React.useState(false);
 
-  // Computed Topics list based on active mode & optional add-ons
-  const activeTopics = React.useMemo<TopicModule[]>(() => {
-    const list: TopicModule[] = [];
+  // Computed Topic Sections based on active mode & optional add-ons
+  const topicSections = React.useMemo<TopicSection[]>(() => {
+    const sections: TopicSection[] = [];
 
     if (trainingMode === "SDE") {
-      list.push(...SDE_BASE_TOPICS);
+      sections.push({
+        id: "sde",
+        heading: "SDE Training Modules",
+        accentColor: "#0284c7",
+        bgColor: "#f0f9ff",
+        textColor: "#0369a1",
+        badgeClass: "bg-sky-500/10 text-sky-600 dark:text-sky-300 border-sky-500/25",
+        modules: SDE_BASE_TOPICS,
+      });
       if (includeCP) {
-        list.push(...CP_BASE_TOPICS);
+        sections.push({
+          id: "cp",
+          heading: "CP Portal (7 Modules)",
+          accentColor: "#7c3aed",
+          bgColor: "#f5f3ff",
+          textColor: "#5b21b6",
+          badgeClass: "bg-purple-500/10 text-purple-600 dark:text-purple-300 border-purple-500/25",
+          modules: CP_BASE_TOPICS,
+        });
       }
       if (includeFSL) {
-        list.push(...FSL_APP_TOPICS);
+        sections.push({
+          id: "fsl",
+          heading: "FSL App (Bundle & Support Request)",
+          accentColor: "#059669",
+          bgColor: "#ecfdf5",
+          textColor: "#065f46",
+          badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border-emerald-500/25",
+          modules: FSL_APP_TOPICS,
+        });
       }
     } else {
-      // CP Mode
-      list.push(...CP_BASE_TOPICS);
+      sections.push({
+        id: "cp",
+        heading: "CP Portal (7 Modules)",
+        accentColor: "#7c3aed",
+        bgColor: "#f5f3ff",
+        textColor: "#5b21b6",
+        badgeClass: "bg-purple-500/10 text-purple-600 dark:text-purple-300 border-purple-500/25",
+        modules: CP_BASE_TOPICS,
+      });
       if (includeFSL) {
-        list.push(...FSL_APP_TOPICS);
+        sections.push({
+          id: "fsl",
+          heading: "FSL App (Bundle & Support Request)",
+          accentColor: "#059669",
+          bgColor: "#ecfdf5",
+          textColor: "#065f46",
+          badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border-emerald-500/25",
+          modules: FSL_APP_TOPICS,
+        });
       }
     }
 
-    return list;
+    return sections;
   }, [trainingMode, includeCP, includeFSL]);
+
+  const showSectionHeadings = topicSections.length > 1;
+
+  // Flattened Topics list for counts & summary
+  const activeTopics = React.useMemo<TopicModule[]>(
+    () => topicSections.flatMap((section) => section.modules),
+    [topicSections]
+  );
 
   // Computed Key Takeaways based on active mode & optional add-ons
   const activeTakeaways = React.useMemo<string[]>(() => {
@@ -1202,6 +1686,17 @@ export function TrainingMOMMaker() {
     return attendees.filter((a) => a.name.trim() || a.code.trim() || a.email.trim());
   }, [attendees]);
 
+  // Filter valid trainers for email
+  const validTrainers = React.useMemo(() => {
+    return trainers.filter((t) => t.name.trim().length > 0);
+  }, [trainers]);
+
+  const trainerLabel = validTrainers.length === 1 ? "Trainer Name" : "Trainer Names";
+  const trainerNamesText = React.useMemo(
+    () => validTrainers.map((t) => t.name.trim()).join(", "),
+    [validTrainers]
+  );
+
   // Build Plain Text MOM
   const generatePlainTextMOM = () => {
     const lines: string[] = [];
@@ -1242,25 +1737,46 @@ export function TrainingMOMMaker() {
       lines.push("");
     }
 
+    if (validTrainers.length > 0) {
+      lines.push(`${trainerLabel}: ${trainerNamesText}`);
+      lines.push("");
+    }
+
     lines.push("Topics Covered:");
     lines.push("");
-    activeTopics.forEach((mod) => {
-      lines.push(mod.title);
-      mod.points.forEach((pt) => {
-        lines.push(`- ${pt}`);
-      });
-      if (mod.subsections && mod.subsections.length > 0) {
-        mod.subsections.forEach((sub) => {
-          lines.push(`  ${sub.title}`);
-          sub.points.forEach((pt) => {
-            lines.push(`  - ${pt}`);
-          });
-        });
+    topicSections.forEach((section, sIdx) => {
+      const moduleIndent = showSectionHeadings ? "  " : "";
+      const bulletIndent = showSectionHeadings ? "     " : "  ";
+      const subIndent = showSectionHeadings ? "     " : "  ";
+      const subBulletIndent = showSectionHeadings ? "       " : "    ";
+
+      if (showSectionHeadings) {
+        if (sIdx > 0) {
+          lines.push("========================================");
+          lines.push("");
+        }
+        lines.push(`Part ${sIdx + 1}: ${section.heading}`);
+        lines.push("----------------------------------------");
       }
-      lines.push("");
+      section.modules.forEach((mod) => {
+        lines.push(`${moduleIndent}${mod.title}`);
+        mod.points.forEach((pt) => {
+          lines.push(`${bulletIndent}- ${pt}`);
+        });
+        if (mod.subsections && mod.subsections.length > 0) {
+          mod.subsections.forEach((sub) => {
+            lines.push(`${subIndent}${sub.title}`);
+            sub.points.forEach((pt) => {
+              lines.push(`${subBulletIndent}- ${pt}`);
+            });
+          });
+        }
+        lines.push("");
+      });
     });
 
     lines.push("Key Takeaways:");
+    lines.push("");
     activeTakeaways.forEach((tk) => {
       lines.push(`- ${tk}`);
     });
@@ -1273,7 +1789,9 @@ export function TrainingMOMMaker() {
     const el = document.getElementById("training-mom-email-preview");
     if (!el) return;
 
-    const innerContent = el.innerHTML;
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('[data-mom-placeholder="true"]').forEach((node) => node.remove());
+    const innerContent = clone.innerHTML;
     const html = `<div style="font-family: 'Aptos', 'Aptos (Body)', Aptos, Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.5; color: #000000; mso-ascii-font-family: Aptos; mso-fareast-font-family: Aptos; mso-hansi-font-family: Aptos; mso-bidi-font-family: Aptos;">${innerContent}</div>`;
     const plainText = generatePlainTextMOM();
 
@@ -1505,6 +2023,14 @@ export function TrainingMOMMaker() {
                 </div>
               </div>
             </div>
+
+            {/* Trainer Name(s) Multi-Select from Case Owners */}
+            <div className="pt-1 border-t border-border/50 dark:border-white/[0.06]">
+              <TrainerMultiSelect
+                trainers={trainers}
+                onChange={setTrainers}
+              />
+            </div>
           </CardContent>
         </Card>
 
@@ -1681,19 +2207,30 @@ export function TrainingMOMMaker() {
 
           {isCurriculumOpen && (
             <CardContent className="p-4 sm:p-5 space-y-4 text-xs animate-in fade-in duration-200">
-              <div className="space-y-1">
+              <div className="space-y-2.5">
                 <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
                   Included in Email MOM:
                 </span>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {activeTopics.map((t) => (
-                    <Badge
-                      key={t.title}
-                      variant="secondary"
-                      className="bg-primary/10 text-primary border border-primary/20 font-bold px-2 py-0.5 text-[11px]"
-                    >
-                      ✓ {t.title}
-                    </Badge>
+                <div className="space-y-2.5 pt-0.5">
+                  {topicSections.map((section, sIdx) => (
+                    <div key={section.id} className="space-y-1.5">
+                      {showSectionHeadings && (
+                        <div className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                          Part {sIdx + 1}: {section.heading}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-1.5">
+                        {section.modules.map((t) => (
+                          <Badge
+                            key={`${section.id}-${t.title}`}
+                            variant="secondary"
+                            className={cn("border font-bold px-2 py-0.5 text-[11px]", section.badgeClass)}
+                          >
+                            ✓ {t.title}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -1880,13 +2417,13 @@ export function TrainingMOMMaker() {
 
                 {/* Attendees Table */}
                 {validAttendees.length > 0 ? (
-                  <div style={{ margin: "18px 0 24px 0" }}>
+                  <div style={{ margin: validTrainers.length > 0 ? "18px 0 12px 0" : "18px 0 24px 0" }}>
                     <table
                       style={{
                         width: "100%",
                         maxWidth: "700px",
                         borderCollapse: "collapse",
-                        marginBottom: "16px",
+                        marginBottom: validTrainers.length > 0 ? "0" : "16px",
                         fontFamily: "'Aptos', 'Aptos (Body)', Aptos, Calibri, Arial, sans-serif",
                         fontSize: "13.5px",
                         textAlign: "left",
@@ -2004,7 +2541,7 @@ export function TrainingMOMMaker() {
                 ) : (
                   <div
                     style={{
-                      margin: "16px 0 22px 0",
+                      margin: validTrainers.length > 0 ? "16px 0 14px 0" : "16px 0 22px 0",
                       padding: "12px 16px",
                       borderRadius: "8px",
                       border: "1px dashed #cbd5e1",
@@ -2019,99 +2556,154 @@ export function TrainingMOMMaker() {
                   </div>
                 )}
 
+                {/* Trainer Name(s) directly under Attendee Table */}
+                {validTrainers.length > 0 ? (
+                  <p style={{ margin: "0 0 18px 0" }}>
+                    <strong>{trainerLabel}:</strong> {trainerNamesText}
+                  </p>
+                ) : (
+                  <p
+                    data-mom-placeholder="true"
+                    style={{
+                      margin: "0 0 18px 0",
+                      fontSize: "13px",
+                      color: "#64748b",
+                      fontStyle: "italic",
+                    }}
+                  >
+                    No trainer selected yet. Select trainer(s) from Case Owners to show under the attendee table.
+                  </p>
+                )}
+
                 {/* Topics Covered */}
                 <p
+                  className="text-slate-900 dark:text-slate-100"
                   style={{
                     margin: "24px 0 14px 0",
                     fontWeight: "bold",
                     fontSize: "15px",
-                    color: "#0f172a",
                   }}
                 >
                   Topics Covered:
                 </p>
 
                 <div style={{ paddingLeft: "4px" }}>
-                  {activeTopics.map((mod) => (
-                    <div key={mod.title} style={{ marginBottom: "14px" }}>
-                      <p
-                        style={{
-                          margin: "0 0 4px 0",
-                          fontWeight: "bold",
-                          fontSize: "14px",
-                          color: "#1e293b",
-                        }}
-                      >
-                        {mod.title}
-                      </p>
-                      <ul
-                        style={{
-                          margin: "0 0 10px 0",
-                          paddingLeft: "22px",
-                          lineHeight: "1.6",
-                          color: "#334155",
-                        }}
-                      >
-                        {mod.points.map((pt, idx) => (
-                          <li key={idx} style={{ marginBottom: "3px" }}>
-                            {pt}
-                          </li>
-                        ))}
-                      </ul>
-
-                      {mod.subsections && mod.subsections.length > 0 && (
-                        <div style={{ paddingLeft: "16px", marginTop: "8px" }}>
-                          {mod.subsections.map((sub) => (
-                            <div key={sub.title} style={{ marginBottom: "10px" }}>
-                              <p
-                                style={{
-                                  margin: "0 0 4px 0",
-                                  fontWeight: "bold",
-                                  fontSize: "13.5px",
-                                  color: "#334155",
-                                }}
-                              >
-                                {sub.title}
-                              </p>
-                              <ul
-                                style={{
-                                  margin: "0 0 8px 0",
-                                  paddingLeft: "20px",
-                                  lineHeight: "1.6",
-                                  color: "#475569",
-                                }}
-                              >
-                                {sub.points.map((spt, sidx) => (
-                                  <li key={sidx} style={{ marginBottom: "3px" }}>
-                                    {spt}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          ))}
-                        </div>
+                  {topicSections.map((section, sIdx) => (
+                    <div
+                      key={section.id}
+                      style={
+                        showSectionHeadings && sIdx > 0
+                          ? {
+                              marginTop: "20px",
+                              paddingTop: "16px",
+                              borderTop: "1px dashed #cbd5e1",
+                            }
+                          : undefined
+                      }
+                    >
+                      {showSectionHeadings && (
+                        <p
+                          style={{
+                            margin: "0 0 12px 0",
+                            padding: "6px 10px",
+                            borderLeft: `4px solid ${section.accentColor}`,
+                            backgroundColor: section.bgColor,
+                            fontWeight: "bold",
+                            fontSize: "14px",
+                            color: section.textColor,
+                          }}
+                        >
+                          Part {sIdx + 1}: {section.heading}
+                        </p>
                       )}
+
+                      <div style={showSectionHeadings ? { paddingLeft: "10px" } : undefined}>
+                        {section.modules.map((mod) => (
+                          <div key={`${section.id}-${mod.title}`} style={{ marginBottom: "14px" }}>
+                            <p
+                              className="text-slate-900 dark:text-slate-100"
+                              style={{
+                                margin: "0 0 5px 0",
+                                fontWeight: "bold",
+                                fontSize: "14px",
+                              }}
+                            >
+                              {mod.title}
+                            </p>
+                            <ul
+                              className="text-slate-700 dark:text-slate-300"
+                              style={{
+                                margin: "0 0 8px 0",
+                                paddingLeft: "24px",
+                                lineHeight: "1.6",
+                                listStyleType: "disc",
+                              }}
+                            >
+                              {mod.points.map((pt, idx) => (
+                                <li key={idx} style={{ marginBottom: "3px" }}>
+                                  {pt}
+                                </li>
+                              ))}
+                            </ul>
+
+                            {mod.subsections && mod.subsections.length > 0 && (
+                              <div style={{ paddingLeft: "24px", marginTop: "6px" }}>
+                                {mod.subsections.map((sub) => (
+                                  <div key={sub.title} style={{ marginBottom: "10px" }}>
+                                    <p
+                                      className="text-slate-800 dark:text-slate-200"
+                                      style={{
+                                        margin: "0 0 4px 0",
+                                        fontWeight: "bold",
+                                        fontSize: "13.5px",
+                                      }}
+                                    >
+                                      {sub.title}
+                                    </p>
+                                    <ul
+                                      className="text-slate-700 dark:text-slate-300"
+                                      style={{
+                                        margin: "0 0 6px 0",
+                                        paddingLeft: "22px",
+                                        lineHeight: "1.6",
+                                        listStyleType: "circle",
+                                      }}
+                                    >
+                                      {sub.points.map((spt, sidx) => (
+                                        <li key={sidx} style={{ marginBottom: "3px" }}>
+                                          {spt}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>
 
                 {/* Key Takeaways */}
                 <p
+                  className="text-slate-900 dark:text-slate-100"
                   style={{
                     margin: "24px 0 12px 0",
                     fontWeight: "bold",
                     fontSize: "15px",
-                    color: "#0f172a",
                   }}
                 >
                   Key Takeaways:
                 </p>
                 <ul
+                  className="text-slate-700 dark:text-slate-300"
                   style={{
                     margin: "0 0 16px 0",
                     paddingLeft: "26px",
                     lineHeight: "1.6",
-                    color: "#334155",
+                    listStyleType: "disc",
                   }}
                 >
                   {activeTakeaways.map((tk, idx) => (

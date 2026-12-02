@@ -437,7 +437,10 @@ export default function DailyReportGeneratorPage() {
   };
 
   return (
-    <div className="workspace-page mx-auto w-full max-w-7xl flex flex-col gap-6 pb-12 px-4 sm:px-6 lg:p-8">
+    <div
+      className="workspace-page mx-auto w-full max-w-7xl flex flex-col gap-6 pb-12 px-4 sm:px-6 lg:p-8"
+      suppressHydrationWarning
+    >
       <GlassHero
         icon={FileSpreadsheet}
         badge="Daily Operations Studio"
