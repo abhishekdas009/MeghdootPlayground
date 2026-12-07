@@ -10280,6 +10280,7 @@ export default function SOQLGeneratorPage() {
   const [showAccountCheckHandoverModal, setShowAccountCheckHandoverModal] = React.useState(false);
   const [showCancellationHandoverModal, setShowCancellationHandoverModal] = React.useState(false);
   const [step5EmailTab, setStep5EmailTab] = React.useState<"preview" | "text">("preview");
+  const [step5PostTab, setStep5PostTab] = React.useState<"preview" | "text">("preview");
 
 
 
@@ -26240,6 +26241,32 @@ BSL22295338      CID-6074821`}
 
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setStep5PostTab("preview")}
+                                  className={cn(
+                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0",
+                                    step5PostTab === "preview"
+                                      ? "bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  )}
+                                >
+                                  HTML Preview
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setStep5PostTab("text")}
+                                  className={cn(
+                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0",
+                                    step5PostTab === "text"
+                                      ? "bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  )}
+                                >
+                                  Plain Text
+                                </button>
+                              </div>
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -26251,7 +26278,13 @@ BSL22295338      CID-6074821`}
                                 <FileSpreadsheet className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                                 <span>Sheet (.xlsx)</span>
                               </Button>
-                              <Button variant="outline" size="sm" className="h-8 gap-2 text-xs font-bold hover:bg-primary/10 hover:text-primary transition-all border-border/80 dark:border-white/[0.08] bg-card/80 dark:bg-[#06070a]/80 rounded-lg shadow-sm cursor-pointer whitespace-nowrap shrink-0" onClick={() => handleCopy(postTemplateText, postHtmlText)} disabled={!postTemplateText}>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 gap-2 text-xs font-bold hover:bg-primary/10 hover:text-primary transition-all border-border/80 dark:border-white/[0.08] bg-card/80 dark:bg-[#06070a]/80 rounded-lg shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+                                onClick={() => handleCopy(postTemplateText, step5PostTab === "text" ? undefined : postHtmlText)}
+                                disabled={!postTemplateText}
+                              >
 
 
 
@@ -26280,7 +26313,13 @@ BSL22295338      CID-6074821`}
 
 
 
-                      <SOQLHighlighter query={postTemplateText || "// Post template output will appear here after defining your custom algorithm"} className="overflow-auto whitespace-pre-wrap break-words p-0 font-mono text-xs leading-relaxed text-slate-800 dark:text-slate-200 min-h-[160px] max-h-[320px] selection:bg-indigo-500/20 selection:text-indigo-900 dark:selection:text-indigo-100" />
+                            {step5PostTab === "preview" && postHtmlText ? (
+                              <div className="overflow-auto p-5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white text-slate-850 dark:bg-slate-900/90 dark:text-slate-100 min-h-[160px] max-h-[360px] shadow-inner select-text text-sm leading-relaxed [&_p]:mb-2.5 [&_p:last-child]:mb-0">
+                                <div dangerouslySetInnerHTML={{ __html: postHtmlText }} />
+                              </div>
+                            ) : (
+                              <SOQLHighlighter query={postTemplateText || "// Post template output will appear here after defining your custom algorithm"} className="overflow-auto whitespace-pre-wrap break-words p-0 font-mono text-xs leading-relaxed text-slate-800 dark:text-slate-200 min-h-[160px] max-h-[320px] selection:bg-indigo-500/20 selection:text-indigo-900 dark:selection:text-indigo-100" />
+                            )}
 
 
 

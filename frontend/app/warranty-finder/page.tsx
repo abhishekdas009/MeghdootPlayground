@@ -380,9 +380,13 @@ export default function WarrantyFinderPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        const warningNote =
+          Array.isArray(data.warnings) && data.warnings.length > 0
+            ? ` (${data.warnings.join(" ")})`
+            : "";
         setUploadStatus({
           success: true,
-          message: `Successfully updated ${data.count} warranty terms in database.`,
+          message: `Successfully updated ${data.count} warranty terms in database.${warningNote}`,
         });
         setCsvText("");
       } else {
@@ -402,6 +406,7 @@ export default function WarrantyFinderPage() {
   };
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) handleUpload(file);
   };
   const handleDragOver = (e: React.DragEvent) => {

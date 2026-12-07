@@ -217,7 +217,8 @@ export function normalizeWarrantyBranch(value: string): string {
 export function parseBranchOperator(value: string): BranchOperator | null | "INVALID" {
   const normalized = value.trim().replace(/\s+/g, " ").toUpperCase();
   if (!normalized) return null;
-  if (normalized === "IN" || normalized === "NOT IN") return normalized;
+  if (normalized === "IN" || normalized === "EQUALS" || normalized === "=") return "IN";
+  if (normalized === "NOT IN" || normalized === "NOT EQUALS" || normalized === "!=") return "NOT IN";
   return "INVALID";
 }
 
@@ -474,38 +475,201 @@ export function matchesWarrantyModel(
   return containsModel;
 }
 
-function validateHeaders(headers: string[]): string | null {
-  const normalizedHeaders = headers.map((h) => h.trim().toLowerCase());
-  const missingHeaders = REQUIRED_WARRANTY_HEADERS.filter((header) => {
-    const full = header.toLowerCase();
-    const base = header.split(".").pop()!.toLowerCase();
-    return !normalizedHeaders.includes(full) && !normalizedHeaders.includes(base);
+const REQUIRED_HEADER_CANDIDATES: Record<(typeof REQUIRED_WARRANTY_HEADERS)[number], readonly string[]> = {
+  "Warranty_Term__r.WarrantyTermName": [
+    "Warranty_Term__r.WarrantyTermName",
+    "WarrantyTermName",
+    "TermName",
+    "Warranty_Term_Name",
+  ],
+  "Warranty_Term__r.WarrantyDuration": [
+    "Warranty_Term__r.WarrantyDuration",
+    "WarrantyDuration",
+    "Duration",
+    "Warranty_Duration",
+  ],
+  "Warranty_Term__r.WarrantyUnitOfTime": [
+    "Warranty_Term__r.WarrantyUnitOfTime",
+    "WarrantyUnitOfTime",
+    "UnitOfTime",
+    "Warranty_Unit_Of_Time",
+  ],
+};
+
+function countUnquotedDelimiters(line: string, delimiter: string): number {
+  let count = 0;
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        i += 1;
+        continue;
+      }
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (!inQuotes && ch === delimiter) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function preprocessDelimitedSource(raw: string): { source: string; delimiter: "," | "\t" | "" } {
+  let source = raw.replace(/^\uFEFF/, "");
+  let explicitDelimiter: "," | "\t" | "" = "";
+
+  // Strip Excel's optional `sep=<delimiter>` header directive when present.
+  const sepMatch = source.match(/^\s*sep=([^\r\n]+)\r?\n?/i);
+  if (sepMatch) {
+    const rawSep = sepMatch[1] ?? "";
+    if (rawSep === "," || rawSep === "\t" || rawSep === "\\t") {
+      explicitDelimiter = rawSep === "," ? "," : "\t";
+    }
+    source = source.slice(sepMatch[0].length);
+  }
+
+  // Determine the delimiter from the header row first so comma-heavy data cells
+  // (like Modals__c in an early column) cannot skew tab vs CSV detection.
+  if (!explicitDelimiter) {
+    const firstNonEmptyLine = source
+      .split(/\r?\n/)
+      .find((line) => line.trim().length > 0);
+    if (firstNonEmptyLine) {
+      const tabCount = countUnquotedDelimiters(firstNonEmptyLine, "\t");
+      const commaCount = countUnquotedDelimiters(firstNonEmptyLine, ",");
+      if (tabCount > 0 && commaCount === 0) {
+        explicitDelimiter = "\t";
+      } else if (commaCount > 0 && tabCount === 0) {
+        explicitDelimiter = ",";
+      }
+    }
+  }
+
+  return { source, delimiter: explicitDelimiter };
+}
+
+function normalizeLooseHeader(header: string): string {
+  return header
+    .trim()
+    .toLowerCase()
+    .split(".")
+    .pop()!
+    .replace(/__[cr]$/i, "")
+    .replace(/[\s_-]+/g, "");
+}
+
+function headerMatchesCandidate(header: string, candidate: string): boolean {
+  const trimmedHeader = header.trim().toLowerCase();
+  const trimmedCandidate = candidate.trim().toLowerCase();
+  if (!trimmedHeader || !trimmedCandidate) return false;
+
+  const candidateBase = trimmedCandidate.split(".").pop()!;
+  const headerBase = trimmedHeader.split(".").pop()!;
+
+  return (
+    trimmedHeader === trimmedCandidate ||
+    trimmedHeader === candidateBase ||
+    headerBase === trimmedCandidate ||
+    headerBase === candidateBase ||
+    normalizeLooseHeader(trimmedHeader) === normalizeLooseHeader(trimmedCandidate)
+  );
+}
+
+/**
+ * Parse comma- or tab-delimited text into objects keyed strictly by header name,
+ * independent of column position.
+ */
+export function parseDelimitedRecords(raw: string, preview?: number) {
+  const { source, delimiter } = preprocessDelimitedSource(raw);
+  return Papa.parse<Record<string, string>>(source, {
+    header: true,
+    skipEmptyLines: "greedy",
+    delimiter,
+    ...(preview ? { preview } : {}),
+    transformHeader: (header) => header.replace(/^\uFEFF/, "").trim(),
   });
+}
+
+export function extractWarrantyImportHeaders(raw: string): string[] {
+  const parsed = parseDelimitedRecords(raw, 1);
+  return parsed.meta.fields ?? [];
+}
+
+export function hasMatchingHeader(headers: readonly string[], ...candidateKeys: string[]): boolean {
+  return headers.some((header) =>
+    candidateKeys.some((candidate) => headerMatchesCandidate(header, candidate)),
+  );
+}
+
+function validateHeaders(headers: string[]): string | null {
+  const missingHeaders = REQUIRED_WARRANTY_HEADERS.filter(
+    (header) => !hasMatchingHeader(headers, ...REQUIRED_HEADER_CANDIDATES[header]),
+  );
 
   if (missingHeaders.length === 0) return null;
 
   return `The file is missing the following required headers: ${missingHeaders.join(", ")}.`;
 }
 
-function findRowValue(row: Record<string, string>, ...candidateKeys: string[]): string {
+function findRowValue(
+  row: Record<string, string>,
+  candidateKeys: readonly string[],
+  renamedHeaders?: Record<string, string> | null,
+): string {
   for (const candidate of candidateKeys) {
-    if (row[candidate] !== undefined && row[candidate] !== null) {
-      return cleanCell(row[candidate]);
+    const exactValue = row[candidate];
+    if (exactValue !== undefined && exactValue !== null) {
+      const cleaned = cleanCell(exactValue);
+      if (cleaned) return cleaned;
     }
     const baseCandidate = candidate.split(".").pop()!;
-    if (row[baseCandidate] !== undefined && row[baseCandidate] !== null) {
-      return cleanCell(row[baseCandidate]);
+    if (baseCandidate.toLowerCase() !== "id") {
+      const baseValue = row[baseCandidate];
+      if (baseValue !== undefined && baseValue !== null) {
+        const cleaned = cleanCell(baseValue);
+        if (cleaned) return cleaned;
+      }
     }
   }
 
-  const rowEntries = Object.entries(row);
+  const rowEntries = Object.entries(row).map(([key, rawVal]) => ({
+    effectiveKey: (renamedHeaders?.[key] ?? key).trim().toLowerCase(),
+    cleanedVal: cleanCell(rawVal),
+  }));
+
   for (const candidate of candidateKeys) {
     const lowerCandidate = candidate.toLowerCase();
     const lowerBase = candidate.split(".").pop()!.toLowerCase();
-    for (const [key, rawVal] of rowEntries) {
-      const trimmedLowerKey = key.trim().toLowerCase();
-      if (trimmedLowerKey === lowerCandidate || trimmedLowerKey === lowerBase) {
-        return cleanCell(rawVal);
+    for (const entry of rowEntries) {
+      if (
+        (entry.effectiveKey === lowerCandidate || entry.effectiveKey === lowerBase) &&
+        entry.cleanedVal
+      ) {
+        return entry.cleanedVal;
+      }
+    }
+  }
+
+  for (const candidate of candidateKeys) {
+    const lowerCandidate = candidate.toLowerCase();
+    const lowerBase = candidate.split(".").pop()!.toLowerCase();
+    if (lowerBase === "id") continue;
+    for (const entry of rowEntries) {
+      const entryBase = entry.effectiveKey.split(".").pop()!;
+      if ((entryBase === lowerCandidate || entryBase === lowerBase) && entry.cleanedVal) {
+        return entry.cleanedVal;
+      }
+    }
+  }
+
+  for (const candidate of candidateKeys) {
+    const looseCandidate = normalizeLooseHeader(candidate);
+    if (looseCandidate === "id") continue;
+    for (const entry of rowEntries) {
+      if (normalizeLooseHeader(entry.effectiveKey) === looseCandidate && entry.cleanedVal) {
+        return entry.cleanedVal;
       }
     }
   }
@@ -513,8 +677,106 @@ function findRowValue(row: Record<string, string>, ...candidateKeys: string[]): 
   return "";
 }
 
-function valueAt(row: Record<string, string>, header: string): string {
-  return findRowValue(row, header);
+export interface ParsedSubFamilyWarranty {
+  sfId: string | null;
+  productSubFamily: string;
+  productSubFamilyOperator: string | null;
+  warrantyTermId: string | null;
+  warrantyTermName: string;
+}
+
+export interface SubFamilyWarrantyImportResult {
+  records: ParsedSubFamilyWarranty[];
+  errors: string[];
+}
+
+function collectDelimitedParseErrors(
+  parsed: Papa.ParseResult<Record<string, string>>,
+): string[] {
+  const errors: string[] = [];
+  const delimiter = parsed.meta.delimiter;
+
+  if (delimiter !== "," && delimiter !== "\t") {
+    errors.push("Use a comma-delimited CSV file or the tab-delimited text copied from Salesforce.");
+  }
+
+  for (const error of parsed.errors) {
+    // Allow trailing empty optional columns to be omitted when columns are reordered.
+    if (error.code === "TooFewFields") continue;
+    const rowNumber = typeof error.row === "number" ? error.row + 2 : null;
+    errors.push(`${rowNumber ? `Row ${rowNumber}: ` : ""}${error.message}`);
+  }
+
+  return errors;
+}
+
+export function parseSubFamilyWarrantyImport(value: unknown): SubFamilyWarrantyImportResult {
+  if (typeof value !== "string" || !value.trim()) {
+    return { records: [], errors: ["No CSV data provided"] };
+  }
+
+  const parsed = parseDelimitedRecords(value);
+  const errors = collectDelimitedParseErrors(parsed);
+
+  if (errors.length > 0) {
+    return { records: [], errors: [...new Set(errors)].slice(0, 12) };
+  }
+
+  if (parsed.data.length === 0) {
+    return { records: [], errors: ["No valid rows found in CSV for sub family"] };
+  }
+
+  const renamedHeaders = parsed.meta.renamedHeaders;
+  const records: ParsedSubFamilyWarranty[] = [];
+
+  for (const row of parsed.data) {
+    if (!row) continue;
+    const productSubFamily = findRowValue(
+      row,
+      ["Product_Sub_Family__c", "ProductSubFamily__c", "Product_Sub_Family", "ProductSubFamily"],
+      renamedHeaders,
+    );
+    const warrantyTermName = findRowValue(
+      row,
+      ["Warranty_Term__r.WarrantyTermName", "WarrantyTermName", "TermName", "Warranty_Term_Name"],
+      renamedHeaders,
+    );
+    if (!productSubFamily || !warrantyTermName) continue;
+
+    records.push({
+      sfId: findRowValue(row, ["Id", "RecordId"], renamedHeaders) || null,
+      productSubFamily,
+      productSubFamilyOperator:
+        findRowValue(
+          row,
+          [
+            "Product_Sub_Family_Operator__c",
+            "ProductSubFamilyOperator__c",
+            "Product_Sub_Family_Operator",
+            "ProductSubFamilyOperator",
+          ],
+          renamedHeaders,
+        ) || null,
+      warrantyTermId:
+        findRowValue(
+          row,
+          ["Warranty_Term__r", "WarrantyTermId", "Warranty_Term__c"],
+          renamedHeaders,
+        ) || null,
+      warrantyTermName,
+    });
+  }
+
+  if (records.length === 0) {
+    return {
+      records: [],
+      errors: [
+        "No valid mapping found. Make sure columns like Product_Sub_Family__c and Warranty_Term__r.WarrantyTermName are present.",
+      ],
+    };
+  }
+
+  return { records, errors: [] };
 }
 
 export function parseWarrantyImport(value: unknown): WarrantyImportParseResult {
@@ -536,56 +798,72 @@ export function parseWarrantyImport(value: unknown): WarrantyImportParseResult {
     };
   }
 
-  const source = value.replace(/^\uFEFF/, "");
-  const parsed = Papa.parse<Record<string, string>>(source, {
-    header: true,
-    skipEmptyLines: "greedy",
-    delimiter: "",
-    transformHeader: (header) => header.replace(/^\uFEFF/, "").trim(),
-  });
-  const errors: string[] = [];
+  const parsed = parseDelimitedRecords(value);
+  const errors = collectDelimitedParseErrors(parsed);
   const warnings: string[] = [];
   const delimiter = parsed.meta.delimiter;
 
-  if (delimiter !== "," && delimiter !== "\t") {
-    errors.push("Use a comma-delimited CSV file or the tab-delimited text copied from Salesforce.");
-  }
-
   const headerError = validateHeaders(parsed.meta.fields ?? []);
   if (headerError) errors.push(headerError);
-
-  for (const error of parsed.errors) {
-    const rowNumber = typeof error.row === "number" ? error.row + 2 : null;
-    errors.push(`${rowNumber ? `Row ${rowNumber}: ` : ""}${error.message}`);
-  }
 
   if (errors.length > 0) {
     return { conditions: [], errors: [...new Set(errors)].slice(0, 12), warnings, summary: null };
   }
 
   const conditions: ParsedWarrantyCondition[] = [];
+  const renamedHeaders = parsed.meta.renamedHeaders;
   let ignoredEmptyModelValues = 0;
   let repairedModelLineBreaks = 0;
+  let clearedBranchOperatorRows = 0;
+  let defaultedBranchOperatorRows = 0;
 
   for (let index = 0; index < parsed.data.length; index += 1) {
     const row = parsed.data[index];
     const sourceRow = index + 2;
     if (!row) continue;
 
-    const termName = findRowValue(row, "Warranty_Term__r.WarrantyTermName", "WarrantyTermName", "TermName");
-    const durationValue = findRowValue(row, "Warranty_Term__r.WarrantyDuration", "WarrantyDuration", "Duration");
-    const unitOfTime = findRowValue(row, "Warranty_Term__r.WarrantyUnitOfTime", "WarrantyUnitOfTime", "UnitOfTime");
-    const installationDateOperatorValue = findRowValue(row, "Installation_date_operator__c", "Installation_Date_Operator__c", "InstallationDateOperator__c", "InstallationDateOperator");
-    const installationFromValue = findRowValue(row, "Installation_From__c", "InstallationFrom__c", "Installation_From", "InstallationFrom");
-    const installationToValue = findRowValue(row, "Installation_To__c", "InstallationTo__c", "Installation_To", "InstallationTo");
-    const branchOperatorValue = findRowValue(row, "Branch_Operator__c", "BranchOperator__c", "Branch_Operator", "BranchOperator");
-    const branchesValue = findRowValue(row, "Branch__c", "Branch", "Branches");
-    const modelOperatorValue = findRowValue(row, "Model_Operator__c", "ModelOperator__c", "Model_Operator", "ModelOperator");
-    const modelsValue = findRowValue(row, "Modals__c", "Models__c", "Modals", "Models");
+    const termName = findRowValue(row, REQUIRED_HEADER_CANDIDATES["Warranty_Term__r.WarrantyTermName"], renamedHeaders);
+    const durationValue = findRowValue(row, REQUIRED_HEADER_CANDIDATES["Warranty_Term__r.WarrantyDuration"], renamedHeaders);
+    const unitOfTime = findRowValue(row, REQUIRED_HEADER_CANDIDATES["Warranty_Term__r.WarrantyUnitOfTime"], renamedHeaders);
+    const installationDateOperatorValue = findRowValue(
+      row,
+      ["Installation_date_operator__c", "Installation_Date_Operator__c", "InstallationDateOperator__c", "InstallationDateOperator"],
+      renamedHeaders,
+    );
+    const installationFromValue = findRowValue(
+      row,
+      ["Installation_From__c", "InstallationFrom__c", "Installation_From", "InstallationFrom"],
+      renamedHeaders,
+    );
+    const installationToValue = findRowValue(
+      row,
+      ["Installation_To__c", "InstallationTo__c", "Installation_To", "InstallationTo"],
+      renamedHeaders,
+    );
+    const branchOperatorValue = findRowValue(
+      row,
+      ["Branch_Operator__c", "BranchOperator__c", "Branch_Operator", "BranchOperator"],
+      renamedHeaders,
+    );
+    const branchesValue = findRowValue(
+      row,
+      ["Branch__c", "Branches__c", "Branch", "Branches", "Branch_Name__c", "BranchName", "Branch_Name"],
+      renamedHeaders,
+    );
+    const modelOperatorValue = findRowValue(
+      row,
+      ["Model_Operator__c", "ModelOperator__c", "Model_Operator", "ModelOperator"],
+      renamedHeaders,
+    );
+    const modelsValue = findRowValue(
+      row,
+      ["Modals__c", "Models__c", "Modals", "Models", "Model_Numbers__c", "ModelNumbers"],
+      renamedHeaders,
+    );
     if (!termName) {
       errors.push(`Row ${sourceRow}: WarrantyTermName is required.`);
     }
-    if (!/^\d+$/.test(durationValue) || Number.parseInt(durationValue, 10) <= 0) {
+    if (!/^\d+(?:\.0+)?$/.test(durationValue) || Number.parseInt(durationValue, 10) <= 0) {
       errors.push(`Row ${sourceRow}: WarrantyDuration must be a positive whole number.`);
     }
     if (!unitOfTime) {
@@ -604,16 +882,26 @@ export function parseWarrantyImport(value: unknown): WarrantyImportParseResult {
       errors.push(`Row ${sourceRow}: Installation_From__c cannot be after Installation_To__c.`);
     }
 
-    const branchOperator = parseBranchOperator(branchOperatorValue);
+    const parsedBranchOperator = parseBranchOperator(branchOperatorValue);
     const branchValues = parseWarrantyBranches(branchesValue);
-    if (branchOperator === "INVALID") {
+    let effectiveBranchOperator: BranchOperator | null = null;
+    let effectiveBranches: string | null = branchesValue || null;
+
+    if (branchValues.length === 0) {
+      // A row with Branch_Operator__c set and an empty Branch__c has no branch
+      // restriction; normalize to All Branches rather than aborting the upload.
+      if (parsedBranchOperator !== null) {
+        clearedBranchOperatorRows += 1;
+      }
+      effectiveBranchOperator = null;
+      effectiveBranches = null;
+    } else if (parsedBranchOperator === "INVALID") {
       errors.push(`Row ${sourceRow}: Branch_Operator__c must be IN or NOT IN.`);
-    }
-    if (branchOperator && branchOperator !== "INVALID" && branchValues.length === 0) {
-      errors.push(`Row ${sourceRow}: Branch__c is required when Branch_Operator__c is set.`);
-    }
-    if (!branchOperator && branchValues.length > 0) {
-      errors.push(`Row ${sourceRow}: Branch_Operator__c is required when Branch__c is set.`);
+    } else if (!parsedBranchOperator) {
+      effectiveBranchOperator = "IN";
+      defaultedBranchOperatorRows += 1;
+    } else {
+      effectiveBranchOperator = parsedBranchOperator;
     }
 
     const modelAliases = parseModelAliases(modelsValue);
@@ -633,8 +921,8 @@ export function parseWarrantyImport(value: unknown): WarrantyImportParseResult {
       installationDateOperator: installationDateOperatorValue || null,
       installationFrom: installationFrom?.date ?? null,
       installationTo: installationTo?.date ?? null,
-      branchOperator: branchOperator === "INVALID" ? null : branchOperator,
-      branches: branchesValue || null,
+      branchOperator: effectiveBranchOperator,
+      branches: effectiveBranches,
       modelOperator: modelOperatorValue || null,
       models: modelsValue || null,
       modelAliases: modelAliases.aliases,
@@ -659,6 +947,12 @@ export function parseWarrantyImport(value: unknown): WarrantyImportParseResult {
   }
   if (repairedModelLineBreaks > 0) {
     warnings.push(`${repairedModelLineBreaks} embedded model-list line break(s) were normalized without changing the raw source data.`);
+  }
+  if (clearedBranchOperatorRows > 0) {
+    warnings.push(`${clearedBranchOperatorRows} row(s) had Branch_Operator__c set with empty Branch__c and were treated as All Branches.`);
+  }
+  if (defaultedBranchOperatorRows > 0) {
+    warnings.push(`${defaultedBranchOperatorRows} row(s) had Branch__c set without Branch_Operator__c and defaulted to IN.`);
   }
 
   const modelAliases = conditions.reduce((total, condition) => total + condition.modelAliases.length, 0);

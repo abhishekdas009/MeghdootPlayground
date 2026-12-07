@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { parseWarrantyImport } from '@/lib/warranty';
-import Papa from 'papaparse';
+import {
+  extractWarrantyImportHeaders,
+  hasMatchingHeader,
+  parseSubFamilyWarrantyImport,
+  parseWarrantyImport,
+} from '@/lib/warranty';
 
 export async function POST(request: Request) {
   try {
@@ -32,38 +36,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'No CSV data provided' }, { status: 400 });
     }
 
-    const parsedTest = Papa.parse(csvData, { header: true, skipEmptyLines: true, preview: 1 });
-    const fields = parsedTest.meta.fields || [];
-    if (fields.includes('Product_Sub_Family__c')) {
+    const fields = extractWarrantyImportHeaders(csvData);
+    if (
+      hasMatchingHeader(
+        fields,
+        'Product_Sub_Family__c',
+        'ProductSubFamily__c',
+        'Product_Sub_Family',
+        'ProductSubFamily',
+      )
+    ) {
       type = 'subfamily';
     }
 
     if (type === 'subfamily') {
-      const parsed = Papa.parse(csvData, { header: true, skipEmptyLines: true });
-      const rows = parsed.data as any[];
-      if (rows.length === 0) {
-        return NextResponse.json({ error: 'No valid rows found in CSV for sub family' }, { status: 400 });
-      }
-
-      // Expect columns: Product_Sub_Family__c, Product_Sub_Family_Operator__c, Warranty_Term__r.WarrantyTermName
-      const recordsToInsert = rows.map((row: any) => ({
-        sfId: row['Id'] || null,
-        productSubFamily: row['Product_Sub_Family__c']?.trim() || null,
-        productSubFamilyOperator: row['Product_Sub_Family_Operator__c']?.trim() || null,
-        warrantyTermId: row['Warranty_Term__r']?.trim() || null,
-        warrantyTermName: (row['Warranty_Term__r.WarrantyTermName'] || row['WarrantyTermName'])?.trim() || null,
-      })).filter(r => r.productSubFamily && r.warrantyTermName);
-
-      if (recordsToInsert.length === 0) {
-        return NextResponse.json({ error: 'No valid mapping found. Make sure columns like Product_Sub_Family__c and Warranty_Term__r.WarrantyTermName are present.' }, { status: 400 });
+      const subFamilyResult = parseSubFamilyWarrantyImport(csvData);
+      if (subFamilyResult.errors.length > 0) {
+        return NextResponse.json({ error: subFamilyResult.errors.join('\n') }, { status: 400 });
       }
 
       await prisma.$transaction([
         prisma.productSubFamilyWarranty.deleteMany({}),
-        prisma.productSubFamilyWarranty.createMany({ data: recordsToInsert })
+        prisma.productSubFamilyWarranty.createMany({ data: subFamilyResult.records })
       ]);
 
-      return NextResponse.json({ success: true, count: recordsToInsert.length });
+      return NextResponse.json({ success: true, count: subFamilyResult.records.length });
     }
 
     const parseResult = parseWarrantyImport(csvData);
@@ -95,7 +92,11 @@ export async function POST(request: Request) {
       })
     ], { maxWait: 20000, timeout: 60000 });
 
-    return NextResponse.json({ success: true, count: parseResult.conditions.length });
+    return NextResponse.json({
+      success: true,
+      count: parseResult.conditions.length,
+      ...(parseResult.warnings.length > 0 ? { warnings: parseResult.warnings } : {}),
+    });
 
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
