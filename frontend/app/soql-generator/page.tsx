@@ -26051,7 +26051,7 @@ BSL22295338      CID-6074821`}
                       </div>
                     </motion.div>
 
-                    <motion.div variants={cardItemVariants} className="h-full flex flex-col">
+                    <motion.div variants={cardItemVariants} className="min-w-0 h-full flex flex-col">
 
 
 
@@ -26079,19 +26079,19 @@ BSL22295338      CID-6074821`}
 
 
 
-  <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
+  <CardHeader className="pb-3 bg-transparent p-5 sm:p-6 relative z-10">
 
 
 
-  <div className="flex flex-wrap items-center justify-between gap-3 mt-6 md:mt-7 w-full">
+  <div className="flex flex-col gap-3 mt-6 md:mt-7 w-full min-w-0">
 
 
 
-  <div className="flex items-center gap-3 min-w-0">
+  <div className="flex items-center justify-between gap-2 min-w-0">
 
 
 
-  <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground whitespace-nowrap">Email Template Output</CardTitle>
+  <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground truncate">Email Template Output</CardTitle>
 
 
 
@@ -26099,13 +26099,13 @@ BSL22295338      CID-6074821`}
 
 
 
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
-                              <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] shrink-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2 w-full min-w-0">
+                              <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] max-w-full">
                                 <button
                                   type="button"
                                   onClick={() => setStep5EmailTab("preview")}
                                   className={cn(
-                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0",
+                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap",
                                     step5EmailTab === "preview"
                                       ? "bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs"
                                       : "text-muted-foreground hover:text-foreground"
@@ -26117,7 +26117,7 @@ BSL22295338      CID-6074821`}
                                   type="button"
                                   onClick={() => setStep5EmailTab("text")}
                                   className={cn(
-                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0",
+                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap",
                                     step5EmailTab === "text"
                                       ? "bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs"
                                       : "text-muted-foreground hover:text-foreground"
@@ -26126,26 +26126,23 @@ BSL22295338      CID-6074821`}
                                   Plain Text
                                 </button>
                               </div>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 gap-1.5 text-xs font-bold border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-lg shadow-sm cursor-pointer whitespace-nowrap shrink-0"
-                                onClick={handleDownloadStep5Excel}
-                                disabled={totalStep5Excluded === 0}
-                                title="Download Multi-Sheet Excluded Tickets Excel (.xlsx) for Email Attachment"
-                              >
-                                <FileSpreadsheet className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                                <span>Sheet (.xlsx)</span>
-                              </Button>
-                              <Button variant="outline" size="sm" className="h-8 gap-2 text-xs font-bold hover:bg-primary/10 hover:text-primary transition-all border-border/80 dark:border-white/[0.08] bg-card/80 dark:bg-[#06070a]/80 rounded-lg shadow-sm cursor-pointer whitespace-nowrap shrink-0" onClick={() => handleCopy(mailTemplateText, mailHtmlText)} disabled={!mailTemplateText}>
-
-
-
-                                <Copy className="h-3.5 w-3.5" /> Copy
-
-
-
-                              </Button>
+                              <div className="flex flex-wrap items-center gap-2 ml-auto">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 px-2.5 gap-1.5 text-xs font-bold border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-lg shadow-sm cursor-pointer whitespace-nowrap"
+                                  onClick={handleDownloadStep5Excel}
+                                  disabled={totalStep5Excluded === 0}
+                                  title="Download Multi-Sheet Excluded Tickets Excel (.xlsx) for Email Attachment"
+                                >
+                                  <FileSpreadsheet className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                  <span>Sheet (.xlsx)</span>
+                                </Button>
+                                <Button variant="outline" size="sm" className="h-8 px-3 gap-1.5 text-xs font-bold hover:bg-primary/10 hover:text-primary transition-all border-border/80 dark:border-white/[0.08] bg-card/80 dark:bg-[#06070a]/80 rounded-lg shadow-sm cursor-pointer whitespace-nowrap" onClick={() => handleCopy(mailTemplateText, mailHtmlText)} disabled={!mailTemplateText}>
+                                  <Copy className="h-3.5 w-3.5 shrink-0" />
+                                  <span>Copy</span>
+                                </Button>
+                              </div>
                             </div>
 
 
@@ -26158,12 +26155,12 @@ BSL22295338      CID-6074821`}
 
 
 
-                        <CardContent className="p-6 pt-5 flex-1 flex flex-col min-h-0 relative z-10">
+                        <CardContent className="p-5 pt-3 sm:p-6 sm:pt-3 flex-1 flex flex-col min-h-0 relative z-10">
 
                           <div className="rounded-xl bg-transparent text-foreground flex flex-col min-h-0 flex-1 overflow-hidden border-transparent shadow-none">
 
                             {step5EmailTab === "preview" && mailHtmlText ? (
-                              <div className="overflow-auto p-5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white text-slate-850 dark:bg-slate-900/90 dark:text-slate-100 min-h-[160px] max-h-[360px] shadow-inner select-text">
+                              <div className="step5-glass-preview overflow-auto bg-transparent text-slate-900 dark:text-slate-100 min-h-[160px] max-h-[360px] pr-1 select-text">
                                 <div dangerouslySetInnerHTML={{ __html: mailHtmlText }} />
                               </div>
                             ) : (
@@ -26188,7 +26185,7 @@ BSL22295338      CID-6074821`}
 
 
 
-                    <motion.div variants={cardItemVariants} className="h-full flex flex-col">
+                    <motion.div variants={cardItemVariants} className="min-w-0 h-full flex flex-col">
 
 
 
@@ -26220,19 +26217,19 @@ BSL22295338      CID-6074821`}
 
 
 
-                          <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
+                          <CardHeader className="pb-3 bg-transparent p-5 sm:p-6 relative z-10">
 
 
 
-                          <div className="flex flex-wrap items-center justify-between gap-3 mt-6 md:mt-7 w-full">
+                          <div className="flex flex-col gap-3 mt-6 md:mt-7 w-full min-w-0">
 
 
 
-                            <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex items-center justify-between gap-2 min-w-0">
 
 
 
-                              <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground whitespace-nowrap">Post Template Output</CardTitle>
+                              <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground truncate">Post Template Output</CardTitle>
 
 
 
@@ -26240,13 +26237,13 @@ BSL22295338      CID-6074821`}
 
 
 
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
-                              <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] shrink-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2 w-full min-w-0">
+                              <div className="inline-flex items-center p-0.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] max-w-full">
                                 <button
                                   type="button"
                                   onClick={() => setStep5PostTab("preview")}
                                   className={cn(
-                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0",
+                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap",
                                     step5PostTab === "preview"
                                       ? "bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs"
                                       : "text-muted-foreground hover:text-foreground"
@@ -26258,7 +26255,7 @@ BSL22295338      CID-6074821`}
                                   type="button"
                                   onClick={() => setStep5PostTab("text")}
                                   className={cn(
-                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0",
+                                    "px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap",
                                     step5PostTab === "text"
                                       ? "bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs"
                                       : "text-muted-foreground hover:text-foreground"
@@ -26267,32 +26264,29 @@ BSL22295338      CID-6074821`}
                                   Plain Text
                                 </button>
                               </div>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 gap-1.5 text-xs font-bold border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-lg shadow-sm cursor-pointer whitespace-nowrap shrink-0"
-                                onClick={handleDownloadStep5Excel}
-                                disabled={totalStep5Excluded === 0}
-                                title="Download Multi-Sheet Excluded Tickets Excel (.xlsx) for Teams Post"
-                              >
-                                <FileSpreadsheet className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                                <span>Sheet (.xlsx)</span>
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 gap-2 text-xs font-bold hover:bg-primary/10 hover:text-primary transition-all border-border/80 dark:border-white/[0.08] bg-card/80 dark:bg-[#06070a]/80 rounded-lg shadow-sm cursor-pointer whitespace-nowrap shrink-0"
-                                onClick={() => handleCopy(postTemplateText, step5PostTab === "text" ? undefined : postHtmlText)}
-                                disabled={!postTemplateText}
-                              >
-
-
-
-                                <Copy className="h-3.5 w-3.5" /> Copy
-
-
-
-                              </Button>
+                              <div className="flex flex-wrap items-center gap-2 ml-auto">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 px-2.5 gap-1.5 text-xs font-bold border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-lg shadow-sm cursor-pointer whitespace-nowrap"
+                                  onClick={handleDownloadStep5Excel}
+                                  disabled={totalStep5Excluded === 0}
+                                  title="Download Multi-Sheet Excluded Tickets Excel (.xlsx) for Teams Post"
+                                >
+                                  <FileSpreadsheet className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                  <span>Sheet (.xlsx)</span>
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 px-3 gap-1.5 text-xs font-bold hover:bg-primary/10 hover:text-primary transition-all border-border/80 dark:border-white/[0.08] bg-card/80 dark:bg-[#06070a]/80 rounded-lg shadow-sm cursor-pointer whitespace-nowrap"
+                                  onClick={() => handleCopy(postTemplateText, step5PostTab === "text" ? undefined : postHtmlText)}
+                                  disabled={!postTemplateText}
+                                >
+                                  <Copy className="h-3.5 w-3.5 shrink-0" />
+                                  <span>Copy</span>
+                                </Button>
+                              </div>
                             </div>
 
 
@@ -26305,7 +26299,7 @@ BSL22295338      CID-6074821`}
 
 
 
-                        <CardContent className="p-6 pt-5 flex-1 flex flex-col min-h-0 relative z-10">
+                        <CardContent className="p-5 pt-3 sm:p-6 sm:pt-3 flex-1 flex flex-col min-h-0 relative z-10">
 
 
 
@@ -26314,7 +26308,7 @@ BSL22295338      CID-6074821`}
 
 
                             {step5PostTab === "preview" && postHtmlText ? (
-                              <div className="overflow-auto p-5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white text-slate-850 dark:bg-slate-900/90 dark:text-slate-100 min-h-[160px] max-h-[360px] shadow-inner select-text text-sm leading-relaxed [&_p]:mb-2.5 [&_p:last-child]:mb-0">
+                              <div className="step5-glass-preview overflow-auto bg-transparent text-slate-900 dark:text-slate-100 min-h-[160px] max-h-[360px] pr-1 select-text text-sm leading-relaxed [&_p]:mb-2.5 [&_p:last-child]:mb-0">
                                 <div dangerouslySetInnerHTML={{ __html: postHtmlText }} />
                               </div>
                             ) : (

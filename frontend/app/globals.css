@@ -659,6 +659,63 @@ textarea[class*="bg-transparent"] {
   background-color: rgb(var(--color-hover) / 0.4);
 }
 
+/* Step 5 Email & Post HTML Preview rendered directly on translucent glass */
+.workspace-page .step5-glass-preview table {
+  border-collapse: collapse;
+  background: transparent !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+}
+
+.workspace-page .step5-glass-preview thead tr {
+  background-color: rgba(15, 23, 42, 0.06) !important;
+  color: #0f172a !important;
+}
+
+.workspace-page .step5-glass-preview table th {
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+  color: #0f172a !important;
+  background: transparent !important;
+  border: 1px solid rgba(15, 23, 42, 0.18) !important;
+}
+
+.workspace-page .step5-glass-preview table td {
+  padding: 6px 10px;
+  font-size: 12px;
+  background: transparent !important;
+  border: 1px solid rgba(15, 23, 42, 0.18) !important;
+}
+
+.workspace-page .step5-glass-preview table tr:hover td {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+}
+
+.dark .workspace-page .step5-glass-preview table,
+.dark .workspace-page .step5-glass-preview p[style*="border"] {
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+.dark .workspace-page .step5-glass-preview thead tr {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: #f8fafc !important;
+}
+
+.dark .workspace-page .step5-glass-preview table th {
+  color: #f8fafc !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+.dark .workspace-page .step5-glass-preview table td {
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+.dark .workspace-page .step5-glass-preview table tr:hover td {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+}
+
 /* =========================================================================
    PRISMJS SOQL SYNTAX HIGHLIGHTING (LASER PRECISION)
    ========================================================================= */

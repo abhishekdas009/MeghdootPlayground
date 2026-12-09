@@ -12,11 +12,16 @@ export function renderEmailHeader(greetingText: string = "Dear Team,"): string {
  * Render an ASCII / Unicode rectangle box for plain text emails and notifications.
  * Auto-wraps subtitle and fits comma-separated tickets in an aligned box.
  */
+function normalizeBoxTickets(items: string[]): string[] {
+  return items.map((it) => it.replace(/^\s*[•\-\*]\s*/, "").trim()).filter(Boolean);
+}
+
 export function renderAsciiBox(
   title: string,
   subtitle?: string,
   items: string[] = [],
-  targetWidth: number = 72
+  targetWidth: number = 72,
+  includeHighVolumeNotice: boolean = true
 ): string {
   const contentLines: string[] = [];
   if (title) contentLines.push(title);
@@ -40,9 +45,7 @@ export function renderAsciiBox(
   }
 
   // Strip bullets and format tickets as comma-separated inside the rectangle
-  const cleanItems = items
-    .map((it) => it.replace(/^\s*[•\-\*]\s*/, "").trim())
-    .filter(Boolean);
+  const cleanItems = normalizeBoxTickets(items);
 
   if (cleanItems.length > 0) {
     if (title || subtitle) {
@@ -64,7 +67,7 @@ export function renderAsciiBox(
     }
     if (currentLine) contentLines.push(currentLine);
 
-    if (cleanItems.length > 20) {
+    if (includeHighVolumeNotice && cleanItems.length > 20) {
       contentLines.push("");
       contentLines.push(
         `[Note: High volume (${cleanItems.length} tickets > 20) - Full breakdown attached in Excluded Insights Sheet]`
@@ -83,6 +86,30 @@ export function renderAsciiBox(
   });
 
   return [top, ...middle, bottom].join("\n");
+}
+
+/**
+ * Render an Outlook-compatible single-cell rectangular table box containing
+ * comma-separated ticket numbers (prevents repetitive multi-row tables).
+ */
+export function renderMailTicketBoxHtml(
+  tickets: string[],
+  options: { maxWidth?: number; padding?: string; fontSize?: string } = {}
+): string {
+  const cleanTickets = normalizeBoxTickets(tickets);
+  if (cleanTickets.length === 0) return "";
+  const { maxWidth = 650, padding = "8px 12px", fontSize = "12px" } = options;
+  return `<table style="border-collapse: collapse; width: 100%; max-width: ${maxWidth}px; margin: 4px 0 8px 0; border: 1px solid #cbd5e1;"><tbody><tr><td style="padding: ${padding}; border: 1px solid #cbd5e1; font-family: Consolas, monospace; font-size: ${fontSize}; line-height: 1.55; color: inherit; word-break: break-word;">${escapeMailHtml(cleanTickets.join(", "))}</td></tr></tbody></table>`;
+}
+
+function renderMailTicketBoxText(tickets: string[], targetWidth: number = 70): string {
+  const cleanTickets = normalizeBoxTickets(tickets);
+  if (cleanTickets.length === 0) return "";
+  return renderAsciiBox("", undefined, cleanTickets, targetWidth, false);
+}
+
+function renderPostTicketBoxHtml(joinedTickets: string, marginTop: string = "4px"): string {
+  return `<p style="margin: ${marginTop} 0 8px 0; padding: 8px 12px; border: 1px solid #cbd5e1; font-family: Consolas, monospace; font-size: 12px; line-height: 1.55; word-break: break-word;">${escapeMailHtml(joinedTickets)}</p>`;
 }
 
 export interface MailTableColumn<T> {
@@ -127,7 +154,7 @@ export function renderMailDataTable<T>(
   const headerCells = allColumns
     .map(
       (col) =>
-        `<th style="padding: ${cellPadding}; border: 1px solid #cbd5e1;${col.align ? ` text-align: ${col.align};` : ""}">${escapeMailHtml(col.header)}</th>`
+        `<th style="padding: ${cellPadding}; border: 1px solid #cbd5e1; color: #0f172a;${col.align ? ` text-align: ${col.align};` : ""}">${escapeMailHtml(col.header)}</th>`
     )
     .join("");
 
@@ -152,7 +179,7 @@ export function renderMailDataTable<T>(
     })
     .join("");
 
-  return `<table style="border-collapse: collapse; width: 100%; max-width: ${maxWidth}px; font-size: ${fontSize}; margin-top: 4px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; text-align: left;">${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  return `<table style="border-collapse: collapse; width: 100%; max-width: ${maxWidth}px; font-size: ${fontSize}; margin-top: 4px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a; text-align: left;">${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
 }
 
 function renderMarkdownDataTable<T>(
@@ -216,9 +243,9 @@ function renderSummaryCountTables(rows: SummaryCountRow[], totalRow: { label: st
 
   const mailHtmlTable = `<table style="border-collapse: collapse; width: 100%; max-width: 650px; font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; border: 1px solid #cbd5e1;">
     <thead>
-      <tr style="background-color: #f1f5f9; text-align: left;">
-        <th style="padding: 6px 12px; border: 1px solid #cbd5e1;">Ticket Category / Status</th>
-        <th style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: right;">Ticket Count</th>
+      <tr style="background-color: #f1f5f9; color: #0f172a; text-align: left;">
+        <th style="padding: 6px 12px; border: 1px solid #cbd5e1; color: #0f172a;">Ticket Category / Status</th>
+        <th style="padding: 6px 12px; border: 1px solid #cbd5e1; color: #0f172a; text-align: right;">Ticket Count</th>
       </tr>
     </thead>
     <tbody>
@@ -241,7 +268,10 @@ interface MailSectionItem {
 function buildTicketListSection(options: {
   title: string;
   subtitle?: string;
-  tickets: string[];
+  bulletPoints?: string[];
+  boxIntro?: string;
+  tickets?: string[];
+  rows?: { ticket: string; status: string }[];
   ticketHeader?: string;
   statusHeader?: string;
   statusValue?: string;
@@ -249,28 +279,148 @@ function buildTicketListSection(options: {
   const {
     title,
     subtitle,
-    tickets,
+    bulletPoints,
+    boxIntro,
+    tickets = [],
+    rows,
     ticketHeader = "PMS Ticket",
     statusHeader = "Status / Remarks",
     statusValue,
   } = options;
 
-  const columns: MailTableColumn<string>[] = statusValue
-    ? [
-        { header: ticketHeader, mono: true, value: (t) => t },
-        { header: statusHeader, value: () => statusValue },
-      ]
-    : [{ header: ticketHeader, mono: true, value: (t) => t }];
+  const normalizedRows = (rows
+    ? rows
+    : tickets.map((t) => ({ ticket: t, status: statusValue || "" }))
+  ).filter((r) => Boolean(r.ticket));
 
-  const mdTable = renderMarkdownDataTable(tickets, columns);
-  const htmlTable = renderMailDataTable(tickets, columns);
+  const groupMap = new Map<string, string[]>();
+  for (const row of normalizedRows) {
+    const statusKey = (row.status || "").trim();
+    const list = groupMap.get(statusKey);
+    if (list) {
+      list.push(row.ticket);
+    } else {
+      groupMap.set(statusKey, [row.ticket]);
+    }
+  }
+  const statusGroups = Array.from(groupMap, ([status, groupTickets]) => ({
+    status,
+    tickets: groupTickets,
+  }));
+
+  // Smart handling: whenever all tickets share one status OR any status repeats across rows,
+  // consolidate comma-separated tickets into rectangular box(es) with points above instead of repeating rows.
+  const useBoxFormat = statusGroups.length <= 1 || statusGroups.length < normalizedRows.length;
+
+  const onlyGroup = statusGroups.length === 1 ? statusGroups[0] : undefined;
+  if (useBoxFormat && normalizedRows.length > 0) {
+    const mailTextParts: string[] = [];
+    const mailHtmlParts: string[] = [];
+    const postTextParts: string[] = [];
+    const postHtmlParts: string[] = [];
+
+    if (subtitle) {
+      mailTextParts.push(subtitle);
+      mailHtmlParts.push(
+        `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(subtitle)}</p>`
+      );
+      postTextParts.push(subtitle);
+      postHtmlParts.push(`<p style="margin: 4px 0 6px 0;">${escapeMailHtml(subtitle)}</p>`);
+    }
+
+    if (bulletPoints && bulletPoints.length > 0) {
+      mailTextParts.push(bulletPoints.map((p) => `• ${p}`).join("\n"));
+      mailHtmlParts.push(
+        `<ul style="list-style-type: disc; margin: 2px 0 6px 20px; padding: 0; font-size: 12px; color: inherit;">${bulletPoints
+          .map((p) => `<li style="margin: 1px 0;">${escapeMailHtml(p)}</li>`)
+          .join("")}</ul>`
+      );
+      postTextParts.push(bulletPoints.map((p) => `• ${p}`).join("\n"));
+      postHtmlParts.push(
+        `<p style="margin: 2px 0 6px 0;">${bulletPoints
+          .map((p) => `• ${escapeMailHtml(p)}`)
+          .join("<br/>")}</p>`
+      );
+    }
+
+    if (boxIntro) {
+      mailTextParts.push(boxIntro);
+      mailHtmlParts.push(
+        `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(boxIntro)}</p>`
+      );
+      postTextParts.push(boxIntro);
+      postHtmlParts.push(`<p style="margin: 2px 0 6px 0;">${escapeMailHtml(boxIntro)}</p>`);
+    }
+
+    if (onlyGroup) {
+      if ((!bulletPoints || bulletPoints.length === 0) && onlyGroup.status) {
+        const pointText = `• ${statusHeader}: ${onlyGroup.status}`;
+        mailTextParts.push(pointText);
+        mailHtmlParts.push(
+          `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">• <strong>${escapeMailHtml(statusHeader)}:</strong> ${escapeMailHtml(onlyGroup.status)}</p>`
+        );
+        postTextParts.push(pointText);
+        postHtmlParts.push(
+          `<p style="margin: 2px 0 6px 0;">• <strong>${escapeMailHtml(statusHeader)}:</strong> ${escapeMailHtml(onlyGroup.status)}</p>`
+        );
+      }
+      const joinedTickets = onlyGroup.tickets.join(", ");
+      mailTextParts.push(renderMailTicketBoxText(onlyGroup.tickets));
+      mailHtmlParts.push(renderMailTicketBoxHtml(onlyGroup.tickets));
+      postTextParts.push(joinedTickets);
+      postHtmlParts.push(renderPostTicketBoxHtml(joinedTickets, "4px"));
+    } else {
+      statusGroups.forEach((group, groupIdx) => {
+        const label = group.status || "Other";
+        const groupHeading = `• ${statusHeader}: ${label} (Total: ${group.tickets.length})`;
+        const topMargin = groupIdx === 0 ? "4px" : "8px";
+        const joinedTickets = group.tickets.join(", ");
+        mailTextParts.push(`${groupHeading}\n${renderMailTicketBoxText(group.tickets)}`);
+        mailHtmlParts.push(
+          `<p style="margin: ${topMargin} 0 4px 0; font-size: 12px; color: inherit;">• <strong>${escapeMailHtml(statusHeader)}:</strong> ${escapeMailHtml(label)} (Total: ${group.tickets.length})</p>${renderMailTicketBoxHtml(group.tickets)}`
+        );
+        postTextParts.push(`${groupHeading}\n${joinedTickets}`);
+        postHtmlParts.push(
+          `<p style="margin: ${topMargin} 0 4px 0;">• <strong>${escapeMailHtml(statusHeader)}:</strong> ${escapeMailHtml(label)} (Total: ${group.tickets.length})</p>${renderPostTicketBoxHtml(joinedTickets, "0")}`
+        );
+      });
+    }
+
+    return {
+      title,
+      subtitle,
+      mailTextBody: mailTextParts.join("\n"),
+      mailHtmlBody: mailHtmlParts.join(""),
+      postTextBody: postTextParts.join("\n"),
+      postHtmlBody: postHtmlParts.join(""),
+    };
+  }
+
+  const hasStatusColumn = Boolean(rows || statusValue);
+  const columns: MailTableColumn<{ ticket: string; status: string }>[] = hasStatusColumn
+    ? [
+        { header: ticketHeader, mono: true, value: (r) => r.ticket },
+        { header: statusHeader, value: (r) => r.status },
+      ]
+    : [{ header: ticketHeader, mono: true, value: (r) => r.ticket }];
+
+  const mdTable = renderMarkdownDataTable(normalizedRows, columns);
+  const htmlTable = renderMailDataTable(normalizedRows, columns);
 
   const mailTextBody = subtitle ? `${subtitle}\n${mdTable}` : mdTable;
   const mailHtmlBody = subtitle
     ? `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(subtitle)}</p>${htmlTable}`
     : htmlTable;
-  const postListText = tickets.map((t) => `• ${t}`).join("\n");
-  const postListHtml = tickets.map((t) => `• ${escapeMailHtml(t)}`).join("<br>");
+  const postListText = normalizedRows
+    .map((r) => (r.status ? `• ${r.ticket} — ${r.status}` : `• ${r.ticket}`))
+    .join("\n");
+  const postListHtml = normalizedRows
+    .map((r) =>
+      r.status
+        ? `• ${escapeMailHtml(r.ticket)} — ${escapeMailHtml(r.status)}`
+        : `• ${escapeMailHtml(r.ticket)}`
+    )
+    .join("<br/>");
 
   return {
     title,
@@ -284,7 +434,7 @@ function buildTicketListSection(options: {
 
 function buildExceptionsBlock(
   sections: MailSectionItem[],
-  sectionNumber: number
+  sectionNumber: number = 2
 ): {
   exceptionsMailText: string;
   exceptionsMailHtml: string;
@@ -338,52 +488,236 @@ function buildExceptionsBlock(
   };
 }
 
-function buildApprovalRequirementSection(options: {
-  sectionNumber: number;
+function buildOppositeGroupExceptionSection(options: {
   groupLabel: "NAMO" | "NON-NAMO";
-  approvals: string[];
   tickets: string[];
-  requiredApprovalSummary: string;
-}): {
-  mailText: string;
-  mailHtml: string;
-  postText: string;
-  postHtml: string;
-} {
-  const { sectionNumber, groupLabel, approvals, tickets, requiredApprovalSummary } = options;
-  if (tickets.length === 0) {
-    return { mailText: "", mailHtml: "", postText: "", postHtml: "" };
+}): MailSectionItem | undefined {
+  const { groupLabel, tickets } = options;
+  if (tickets.length === 0) return undefined;
+  const isNamo = groupLabel === "NAMO";
+  return buildTicketListSection({
+    title: `${groupLabel} Tickets – Approval Requirement (Total: ${tickets.length})`,
+    subtitle: isNamo
+      ? "Cancellation of NAMO PMS tickets requires the following mandatory approvals:"
+      : "Cancellation of NON-NAMO PMS tickets requires the following mandatory approval:",
+    bulletPoints: isNamo
+      ? ["RM Approval", "Approval from either Vishal Sir (CPSD) or Suraj Sir (UCPG)"]
+      : ["RM Approval"],
+    boxIntro: isNamo
+      ? `The ${tickets.length} NAMO PMS ticket(s) will remain pending until the required approvals are obtained:`
+      : `The ${tickets.length} NON-NAMO PMS ticket(s) will remain pending until the required approval is obtained:`,
+    tickets,
+    statusHeader: "Required Approval",
+    statusValue: isNamo ? "RM & Vishal Sir / Suraj Sir Approval" : "RM Approval",
+  });
+}
+
+function buildCombinedApprovalExceptionSection(options: {
+  lockedTickets?: string[];
+  approvalSentTickets?: string[];
+}): MailSectionItem | undefined {
+  const lockedList = Array.from(new Set((options.lockedTickets || []).filter(Boolean)));
+  const lockedSet = new Set(lockedList);
+  const sentOnly = Array.from(
+    new Set((options.approvalSentTickets || []).filter((t) => Boolean(t) && !lockedSet.has(t)))
+  );
+  const combined = [...lockedList, ...sentOnly];
+  if (combined.length === 0) return undefined;
+
+  if (lockedList.length > 0 && sentOnly.length === 0) {
+    return buildTicketListSection({
+      title: `Approval Pending (Record Locked) Tickets (Total: ${combined.length})`,
+      subtitle: "The following ticket(s) are locked in Salesforce and cannot be cancelled:",
+      tickets: combined,
+      statusValue: "Locked in Salesforce (Approval Pending)",
+    });
   }
 
-  const plural = approvals.length > 1;
-  const cols: MailTableColumn<string>[] = [
-    { header: "PMS Ticket", mono: true, value: (t) => t },
-    { header: "Required Approval", value: () => requiredApprovalSummary },
-  ];
+  if (lockedList.length === 0) {
+    return buildTicketListSection({
+      title: `Approval Pending Tickets (Total: ${combined.length})`,
+      subtitle: "The following ticket(s) have approval pending in Salesforce and cannot be cancelled:",
+      tickets: combined,
+      statusValue: "Approval Pending",
+    });
+  }
 
-  const mdTable = renderMarkdownDataTable(tickets, cols);
-  const htmlTable = renderMailDataTable(tickets, cols);
-  const bulletsText = approvals.map((a) => `• ${a}`).join("\n");
-  const bulletsHtml = approvals.map((a) => `<li>${escapeMailHtml(a)}</li>`).join("");
-  const approvalWord = plural ? "approvals" : "approval";
-  const verbWord = plural ? "are" : "is";
+  return buildTicketListSection({
+    title: `Approval Pending Tickets (Total: ${combined.length})`,
+    subtitle: "The following ticket(s) have approval pending in Salesforce and cannot be cancelled:",
+    rows: combined.map((ticket) => ({
+      ticket,
+      status: lockedSet.has(ticket)
+        ? "Locked in Salesforce (Approval Pending)"
+        : "Approval Pending",
+    })),
+  });
+}
 
-  const mailText = `\n\n${sectionNumber}. ${groupLabel} PMS Cancellation – Approval Requirement\n\nCancellation of ${groupLabel} PMS tickets requires the following mandatory ${approvalWord}:\n\n${bulletsText}\n\nThe ${tickets.length} ${groupLabel} PMS tickets will remain pending until the required ${approvalWord} ${verbWord} obtained:\n${mdTable}`;
+function parseAutoPmsApprovalSegment(extraText: string): { ticket: string; status: string }[] {
+  if (!extraText.trim()) return [];
+  const approvalMap = new Map<string, Set<string>>();
+  let currentApproval = "";
 
-  const mailHtml = `\n  <p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">${sectionNumber}. ${groupLabel} PMS Cancellation – Approval Requirement</p>
-  <p style="margin: 0 0 6px 0;">Cancellation of ${groupLabel} PMS tickets requires the following mandatory ${approvalWord}:</p>
-  <ul style="margin: 0 0 8px 20px; padding: 0;">
-    ${bulletsHtml}
-  </ul>
-  <p style="margin: 0 0 6px 0;">The <strong>${tickets.length} ${groupLabel} PMS tickets</strong> will remain pending until the required ${approvalWord} ${verbWord} obtained:</p>
-  ${htmlTable}`;
+  for (const rawLine of extraText.split(/[\r\n]+/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^UCPG\b/i.test(line)) {
+      currentApproval = "Suraj Sir (UCPG)";
+    } else if (/^CPSD\b/i.test(line)) {
+      currentApproval = "Vishal Sir (CPSD)";
+    } else if (line.startsWith("-") && currentApproval) {
+      const token = cleanTicketToken(line.replace(/^-+\s*/, "").split(/\s+/)[0]);
+      if (!token) continue;
+      if (!approvalMap.has(token)) approvalMap.set(token, new Set());
+      approvalMap.get(token)!.add(currentApproval);
+    }
+  }
 
-  const postTicketsList = tickets.map((t) => `• ${t}`).join("\n");
-  const postTicketsHtml = tickets.map((t) => `• ${escapeMailHtml(t)}`).join("<br/>");
-  const postText = `\n\n━━━━━━━━━━━━━━━━━━━━\n${sectionNumber}. ${groupLabel} PMS – APPROVAL REQUIREMENT\n\n${groupLabel} PMS ticket cancellation requires the following mandatory ${approvalWord}:\n\n${bulletsText}\n\nThe ${tickets.length} ${groupLabel} PMS tickets will remain pending until the required ${approvalWord} ${verbWord} obtained:\n${postTicketsList}`;
-  const postHtml = `<p>━━━━━━━━━━━━━━━━━━━━</p><p><strong>${sectionNumber}. ${groupLabel} PMS – APPROVAL REQUIREMENT</strong></p><p>${groupLabel} PMS ticket cancellation requires the following mandatory ${approvalWord}:</p><p>${approvals.map((a) => `• ${escapeMailHtml(a)}`).join("<br/>")}</p><p>The <strong>${tickets.length} ${groupLabel} PMS tickets</strong> will remain pending until the required ${approvalWord} ${verbWord} obtained:</p><p>${postTicketsHtml}</p>`;
+  return Array.from(approvalMap.entries()).map(([ticket, approvals]) => ({
+    ticket,
+    status: Array.from(approvals).join(" / "),
+  }));
+}
 
-  return { mailText, mailHtml, postText, postHtml };
+function mergeAutoPmsRows(
+  baseTickets: string[],
+  extraRows: { ticket: string; status: string }[]
+): { ticket: string; status: string }[] {
+  const merged = new Map<string, string>();
+  const extraMap = new Map(extraRows.map((r) => [r.ticket, r.status]));
+  for (const ticket of baseTickets) {
+    if (!ticket) continue;
+    merged.set(ticket, extraMap.get(ticket) || "Suraj Sir (UCPG) / Vishal Sir (CPSD)");
+  }
+  for (const row of extraRows) {
+    if (row.ticket && !merged.has(row.ticket)) {
+      merged.set(row.ticket, row.status || "Suraj Sir (UCPG) / Vishal Sir (CPSD)");
+    }
+  }
+  return Array.from(merged.entries()).map(([ticket, status]) => ({ ticket, status }));
+}
+
+function buildStandardExceptionSections<
+  P extends { ticket: string; parentWorkOrderId?: string; parentTicket?: string; parentId?: string }
+>(options: {
+  mrTickets?: string[];
+  parentRows?: P[];
+  lockedTickets?: string[];
+  approvalSentTickets?: string[];
+  oppositeGroup?: { label: "NAMO" | "NON-NAMO"; tickets: string[] };
+  autoPmsTickets?: string[];
+  autoPmsRows?: { ticket: string; status: string }[];
+  failedTickets?: string[];
+  failedModeLabel?: string;
+  unclassifiedTickets?: string[];
+  nonPmsTickets?: string[];
+  completedTickets?: string[];
+}): MailSectionItem[] {
+  const sections: MailSectionItem[] = [];
+  const {
+    mrTickets = [],
+    parentRows = [],
+    lockedTickets = [],
+    approvalSentTickets = [],
+    oppositeGroup,
+    autoPmsTickets = [],
+    autoPmsRows,
+    failedTickets = [],
+    failedModeLabel = "",
+    unclassifiedTickets = [],
+    nonPmsTickets = [],
+    completedTickets = [],
+  } = options;
+
+  if (mrTickets.length > 0) {
+    sections.push(
+      buildTicketListSection({
+        title: `Material Request (MR) Created Tickets (Total: ${mrTickets.length})`,
+        subtitle: "The following ticket(s) have an active Material Request created and cannot be cancelled:",
+        tickets: mrTickets,
+        statusValue: "MR Raised",
+      })
+    );
+  }
+  if (parentRows.length > 0) {
+    sections.push(buildParentLinkedExceptionSection(parentRows));
+  }
+  const approvalItem = buildCombinedApprovalExceptionSection({
+    lockedTickets,
+    approvalSentTickets,
+  });
+  if (approvalItem) {
+    sections.push(approvalItem);
+  }
+  if (oppositeGroup && oppositeGroup.tickets.length > 0) {
+    const oppItem = buildOppositeGroupExceptionSection({
+      groupLabel: oppositeGroup.label,
+      tickets: oppositeGroup.tickets,
+    });
+    if (oppItem) sections.push(oppItem);
+  }
+  const normalizedAutoPmsRows =
+    autoPmsRows && autoPmsRows.length > 0
+      ? autoPmsRows
+      : autoPmsTickets.map((ticket) => ({
+          ticket,
+          status: "Suraj Sir (UCPG) / Vishal Sir (CPSD)",
+        }));
+  if (normalizedAutoPmsRows.length > 0) {
+    sections.push(
+      buildTicketListSection({
+        title: `Auto PMS Tickets (Requires Approval) (Total: ${normalizedAutoPmsRows.length})`,
+        subtitle: "The following Auto PMS ticket(s) cannot be cancelled under CCO until Suraj Sir (UCPG) / Vishal Sir (CPSD) approval is obtained:",
+        rows: normalizedAutoPmsRows,
+        statusHeader: "Required Approval",
+      })
+    );
+  }
+  if (failedTickets.length > 0) {
+    const labelPrefix = failedModeLabel ? `${failedModeLabel} ` : "";
+    sections.push(
+      buildTicketListSection({
+        title: `Failed ${labelPrefix}Tickets (Total: ${failedTickets.length})`,
+        subtitle: "Cancellation failed for the following ticket(s):",
+        tickets: failedTickets,
+        statusValue: "Cancellation Failed",
+      })
+    );
+  }
+  if (unclassifiedTickets.length > 0) {
+    sections.push(
+      buildTicketListSection({
+        title: `Unverified / Blank Group Tickets (Total: ${unclassifiedTickets.length})`,
+        subtitle: "The following ticket(s) have a blank or unknown account group and cannot be processed until verified:",
+        tickets: unclassifiedTickets,
+        statusValue: "Unverified / Blank Group",
+      })
+    );
+  }
+  if (nonPmsTickets.length > 0) {
+    sections.push(
+      buildTicketListSection({
+        title: `Non-PMS Tickets (Total: ${nonPmsTickets.length})`,
+        subtitle: "The following non-PMS ticket(s) were excluded from PMS cancellation:",
+        tickets: nonPmsTickets,
+        ticketHeader: "Ticket Number",
+        statusValue: "Non-PMS Ticket",
+      })
+    );
+  }
+  if (completedTickets.length > 0) {
+    sections.push(
+      buildTicketListSection({
+        title: `Already Completed Tickets (Total: ${completedTickets.length})`,
+        subtitle: "The following ticket(s) are already in Completed status:",
+        tickets: completedTickets,
+        statusValue: "Completed",
+      })
+    );
+  }
+
+  return sections;
 }
 
 /**
@@ -399,26 +733,24 @@ export function renderHtmlBox(
   _titleColor?: string,
   _itemColor?: string
 ): string {
-  const cleanItems = items
-    .map((it) => it.replace(/^\s*[•\-\*]\s*/, "").trim())
-    .filter(Boolean);
+  const cleanItems = normalizeBoxTickets(items);
   if (cleanItems.length === 0) return "";
 
-  const htmlTable = renderMailDataTable(cleanItems, [
-    { header: "Ticket Number", mono: true, value: (item) => item },
-  ]);
+  const htmlBox = renderMailTicketBoxHtml(cleanItems);
 
   const highCountNotice =
     cleanItems.length > 20
       ? `<p style="margin: 6px 0 0 0; font-size: 11px; font-style: italic; color: inherit;">Note: High volume (${cleanItems.length} tickets &gt; 20). Detailed breakdown attached in Excluded Insights Sheet (.xlsx).</p>`
       : "";
 
-  return `<p style="font-weight: bold; font-size: 12pt; margin: 12px 0 4px 0;">${escapeMailHtml(title)}</p>${subtitle ? `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(subtitle)}</p>` : ""}${htmlTable}${highCountNotice}`;
+  return `<p style="font-weight: bold; font-size: 12pt; margin: 12px 0 4px 0;">${escapeMailHtml(title)}</p>${subtitle ? `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(subtitle)}</p>` : ""}${htmlBox}${highCountNotice}`;
 }
 
 function buildParentLinkedExceptionSection<
   T extends { ticket: string; parentWorkOrderId?: string; parentTicket?: string; parentId?: string }
 >(rows: T[]): MailSectionItem {
+  const subtitle =
+    "The following ticket(s) are linked to a Parent / BLK ticket and cannot be cancelled individually:";
   const columns: MailTableColumn<T>[] = [
     { header: "PMS Ticket", mono: true, value: (r) => r.ticket },
     {
@@ -427,22 +759,25 @@ function buildParentLinkedExceptionSection<
       value: (r) => r.parentTicket || r.parentWorkOrderId || r.parentId || "—",
     },
   ];
+  const postItemsText = rows
+    .map(
+      (r, idx) =>
+        `${idx + 1}. PMS Ticket: ${r.ticket}\n   ↳ Linked BLK/Parent Ticket: ${r.parentTicket || r.parentWorkOrderId || r.parentId || "—"}`
+    )
+    .join("\n\n");
+  const postItemsHtml = rows
+    .map(
+      (r, idx) =>
+        `<p style="margin: 4px 0 6px 0;">${idx + 1}. PMS Ticket: <strong>${escapeMailHtml(r.ticket)}</strong><br/>&nbsp;&nbsp;&nbsp;↳ Linked BLK/Parent Ticket: <strong>${escapeMailHtml(r.parentTicket || r.parentWorkOrderId || r.parentId || "—")}</strong></p>`
+    )
+    .join("");
   return {
     title: `Parent / BLK Ticket Linked (Total: ${rows.length})`,
-    mailTextBody: renderMarkdownDataTable(rows, columns),
-    mailHtmlBody: renderMailDataTable(rows, columns),
-    postTextBody: rows
-      .map(
-        (r, idx) =>
-          `${idx + 1}. PMS Ticket: ${r.ticket}\n   ↳ Linked BLK/Parent Ticket: ${r.parentTicket || r.parentWorkOrderId || r.parentId || "—"}`
-      )
-      .join("\n\n"),
-    postHtmlBody: rows
-      .map(
-        (r, idx) =>
-          `<p style="margin: 4px 0 6px 0;">${idx + 1}. PMS Ticket: <strong>${escapeMailHtml(r.ticket)}</strong><br/>&nbsp;&nbsp;&nbsp;↳ Linked BLK/Parent Ticket: <strong>${escapeMailHtml(r.parentTicket || r.parentWorkOrderId || r.parentId || "—")}</strong></p>`
-      )
-      .join(""),
+    subtitle,
+    mailTextBody: `${subtitle}\n${renderMarkdownDataTable(rows, columns)}`,
+    mailHtmlBody: `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(subtitle)}</p>${renderMailDataTable(rows, columns)}`,
+    postTextBody: `${subtitle}\n${postItemsText}`,
+    postHtmlBody: `<p style="margin: 4px 0 6px 0;">${escapeMailHtml(subtitle)}</p>${postItemsHtml}`,
   };
 }
 
@@ -478,7 +813,6 @@ function assembleCancellationOutputs(options: {
   summaryRows: SummaryCountRow[];
   totalRow: { label: string; count: number };
   postSummaryRows: { label: string; count: number }[];
-  approvalSection?: { mailText: string; mailHtml: string; postText: string; postHtml: string };
   exceptionSections?: MailSectionItem[];
   extraText?: string;
   extraHtml?: string;
@@ -491,16 +825,13 @@ function assembleCancellationOutputs(options: {
     summaryRows,
     totalRow,
     postSummaryRows,
-    approvalSection,
     exceptionSections = [],
     extraText = "",
     extraHtml = "",
   } = options;
 
   const { mailTextTable, mailHtmlTable } = renderSummaryCountTables(summaryRows, totalRow);
-  const hasApproval = Boolean(approvalSection && approvalSection.mailText);
-  const exceptionsSectionNum = hasApproval ? 3 : 2;
-  const exceptions = buildExceptionsBlock(exceptionSections, exceptionsSectionNum);
+  const exceptions = buildExceptionsBlock(exceptionSections, 2);
 
   const postTextSummary = [
     ...postSummaryRows.map((r) => `• ${r.label}: ${r.count}`),
@@ -511,18 +842,18 @@ function assembleCancellationOutputs(options: {
     `• ${escapeMailHtml(totalRow.label)}: <strong>${totalRow.count}</strong>`,
   ].join("<br/>");
 
-  const mailText = `Dear Team,\n\n${mailIntroText}\n\n1. PMS Ticket Cancellation Summary\n\n${mailTextTable}${approvalSection?.mailText || ""}${exceptions.exceptionsMailText}${extraText}`;
+  const mailText = `Dear Team,\n\n${mailIntroText}\n\n1. PMS Ticket Cancellation Summary\n\n${mailTextTable}${exceptions.exceptionsMailText}${extraText}`;
 
   const mailHtml = `<div style="font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; line-height: 1.35; color: inherit;">
   ${renderEmailHeader("Dear Team,")}
   <p style="margin: 0 0 10px 0;">${mailIntroHtml}</p>
   <p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">1. PMS Ticket Cancellation Summary</p>
-  ${mailHtmlTable}${approvalSection?.mailHtml || ""}${exceptions.exceptionsMailHtml}${extraHtml}
+  ${mailHtmlTable}${exceptions.exceptionsMailHtml}${extraHtml}
 </div>`;
 
-  const postText = `📢 PMS TICKET CANCELLATION – EXECUTION SUMMARY\n\n${postIntroText}\n\n━━━━━━━━━━━━━━━━━━━━\n1. PMS TICKET CANCELLATION SUMMARY\n\n${postTextSummary}${approvalSection?.postText || ""}${exceptions.exceptionsPostText}${extraText}`;
+  const postText = `📢 PMS TICKET CANCELLATION – EXECUTION SUMMARY\n\n${postIntroText}\n\n━━━━━━━━━━━━━━━━━━━━\n1. PMS TICKET CANCELLATION SUMMARY\n\n${postTextSummary}${exceptions.exceptionsPostText}${extraText}`;
 
-  const postHtml = `<p>📢 <strong>PMS TICKET CANCELLATION – EXECUTION SUMMARY</strong></p><p>${postIntroHtml}</p><p>━━━━━━━━━━━━━━━━━━━━</p><p><strong>1. PMS TICKET CANCELLATION SUMMARY</strong></p><p>${postHtmlSummary}</p>${approvalSection?.postHtml || ""}${exceptions.exceptionsPostHtml}${extraHtml}`;
+  const postHtml = `<p>📢 <strong>PMS TICKET CANCELLATION – EXECUTION SUMMARY</strong></p><p>${postIntroHtml}</p><p>━━━━━━━━━━━━━━━━━━━━</p><p><strong>1. PMS TICKET CANCELLATION SUMMARY</strong></p><p>${postHtmlSummary}</p>${exceptions.exceptionsPostHtml}${extraHtml}`;
 
   return { mailText, mailHtml, postText, postHtml };
 }
@@ -1608,54 +1939,38 @@ export function processAlgo2NamoClassification(
   let nonNamoPostSegmentHtml = "";
 
   if (nonNamoTickets.length > 0 || unclassifiedTickets.length > 0) {
+    const nonNamoTicketIds = nonNamoTickets.map((t) => t.ticket);
+    const unclassifiedTicketIds = unclassifiedTickets.map((t) => t.ticket);
     const lines: string[] = [];
-    lines.push("NON-NAMO PMS Cancellation – Approval Requirement\n");
-    lines.push("Cancellation of NON-NAMO PMS tickets requires the following mandatory approval:\n");
-    lines.push("• RM Approval\n");
-    lines.push(`The ${nonNamoTickets.length} NON-NAMO PMS tickets will remain pending until the required approval is obtained:\n`);
-    lines.push(
-      renderMarkdownDataTable(nonNamoTickets, [
-        { header: "PMS Ticket", mono: true, value: (t) => t.ticket },
-        { header: "Required Approval", value: () => "RM Approval" },
-      ])
-    );
-    if (unclassifiedTickets.length > 0) {
+    if (nonNamoTicketIds.length > 0) {
+      lines.push("NON-NAMO PMS Cancellation – Approval Requirement\n");
+      lines.push("Cancellation of NON-NAMO PMS tickets requires the following mandatory approval:\n");
+      lines.push("• RM Approval\n");
+      lines.push(`The ${nonNamoTicketIds.length} NON-NAMO PMS tickets will remain pending until the required approval is obtained:\n`);
+      lines.push(renderMailTicketBoxText(nonNamoTicketIds));
+    }
+    if (unclassifiedTicketIds.length > 0) {
       lines.push(
-        `\nUnverified / Blank Group Tickets (${unclassifiedTickets.length}):\n${renderMarkdownDataTable(
-          unclassifiedTickets,
-          [
-            { header: "PMS Ticket", mono: true, value: (t) => t.ticket },
-            { header: "Status", value: () => "Unverified / Blank Group" },
-          ]
-        )}`
+        `\nUnverified / Blank Group Tickets (${unclassifiedTicketIds.length}):\n• Status / Remarks: Unverified / Blank Group\n${renderMailTicketBoxText(unclassifiedTicketIds)}`
       );
     }
     nonNamoMailSegmentText = lines.join("\n");
 
-    const nonNamoTktsStr = nonNamoTickets.map((t) => t.ticket).join(", ");
-    const unclassifiedTktsStr = unclassifiedTickets.map((t) => t.ticket).join(", ");
-    const nonNamoTableHtml = renderMailDataTable(nonNamoTickets, [
-      { header: "PMS Ticket", mono: true, value: (t) => t.ticket },
-      { header: "Required Approval", value: () => "RM Approval" },
-    ]);
-    const unclassifiedTableHtml =
-      unclassifiedTickets.length > 0
-        ? `<p style="font-weight: bold; font-size: 12pt; margin: 12px 0 4px 0;">Unverified / Blank Group Tickets (${unclassifiedTickets.length})</p>${renderMailDataTable(
-            unclassifiedTickets,
-            [
-              { header: "PMS Ticket", mono: true, value: (t) => t.ticket },
-              { header: "Status", value: () => "Unverified / Blank Group" },
-            ]
-          )}`
+    const nonNamoTktsStr = nonNamoTicketIds.join(", ");
+    const unclassifiedTktsStr = unclassifiedTicketIds.join(", ");
+    const nonNamoBoxHtml = renderMailTicketBoxHtml(nonNamoTicketIds);
+    const unclassifiedBoxHtml =
+      unclassifiedTicketIds.length > 0
+        ? `<p style="font-weight: bold; font-size: 12pt; margin: 12px 0 4px 0;">Unverified / Blank Group Tickets (${unclassifiedTicketIds.length})</p><p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">• <strong>Status / Remarks:</strong> Unverified / Blank Group</p>${renderMailTicketBoxHtml(unclassifiedTicketIds)}`
         : "";
 
-    nonNamoMailSegmentHtml = `<p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">NON-NAMO PMS Cancellation – Approval Requirement</p>
+    nonNamoMailSegmentHtml = `${nonNamoTicketIds.length > 0 ? `<p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">NON-NAMO PMS Cancellation – Approval Requirement</p>
   <p style="margin: 0 0 6px 0;">Cancellation of NON-NAMO PMS tickets requires the following mandatory approval:</p>
-  <ul style="margin: 0 0 8px 20px; padding: 0;">
+  <ul style="list-style-type: disc; margin: 0 0 8px 20px; padding: 0;">
     <li>RM Approval</li>
   </ul>
-  <p style="margin: 0 0 6px 0;">The <strong>${nonNamoTickets.length} NON-NAMO PMS tickets</strong> will remain pending until the required approval is obtained:</p>
-  ${nonNamoTableHtml}${unclassifiedTableHtml}`;
+  <p style="margin: 0 0 6px 0;">The <strong>${nonNamoTicketIds.length} NON-NAMO PMS tickets</strong> will remain pending until the required approval is obtained:</p>
+  ${nonNamoBoxHtml}` : ""}${unclassifiedBoxHtml}`;
 
     const postLines: string[] = [];
     postLines.push("NON-NAMO PMS – APPROVAL REQUIREMENT\n");
@@ -1705,62 +2020,17 @@ export function processAlgo2NamoClassification(
       if (completedTickets.length > 0) summaryRows.push({ label: "Already Completed", count: completedTickets.length });
       if (unclassifiedTickets.length > 0) summaryRows.push({ label: "Blank / Unknown Account Group", count: unclassifiedTickets.length });
 
-      const approvalSection =
-        nonNamoTickets.length > 0
-          ? buildApprovalRequirementSection({
-              sectionNumber: 2,
-              groupLabel: "NON-NAMO",
-              approvals: ["RM Approval"],
-              tickets: nonNamoTickets.map((t) => t.ticket),
-              requiredApprovalSummary: "RM Approval",
-            })
-          : undefined;
-
-      const exceptionSections: MailSectionItem[] = [];
-      if (approvalPendingTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Approval Pending Tickets (Total: ${approvalPendingTickets.length})`,
-            subtitle: "Approval is pending against the following ticket(s):",
-            tickets: approvalPendingTickets.map((t) => t.ticket),
-            statusValue: "Approval Pending",
-          })
-        );
-      }
-      if (mrCreatedTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Material Request (MR) Created Tickets (Total: ${mrCreatedTickets.length})`,
-            subtitle: "The following ticket(s) have an active Material Request created and cannot be cancelled:",
-            tickets: mrCreatedTickets.map((t) => t.ticket),
-            statusValue: "MR Raised",
-          })
-        );
-      }
-      if (parentWorkOrderTickets.length > 0) {
-        exceptionSections.push(buildParentLinkedExceptionSection(parentWorkOrderTickets));
-      }
-      if (unclassifiedTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Unverified / Blank Group Tickets (Total: ${unclassifiedTickets.length})`,
-            subtitle: "The following ticket(s) have a blank or unknown account group and cannot be processed until verified:",
-            tickets: unclassifiedTickets.map((t) => t.ticket),
-            statusValue: "Unverified / Blank Group",
-          })
-        );
-      }
-      if (nonAutoPmsTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Non-PMS Tickets (Total: ${nonAutoPmsTickets.length})`,
-            subtitle: "The following ticket(s) do not start with 'A' and are excluded from NAMO cancellation:",
-            tickets: nonAutoPmsTickets,
-            ticketHeader: "Ticket Number",
-            statusValue: "Non-PMS Ticket",
-          })
-        );
-      }
+      const exceptionSections = buildStandardExceptionSections({
+        mrTickets: mrCreatedTickets.map((t) => t.ticket),
+        parentRows: parentWorkOrderTickets,
+        approvalSentTickets: approvalPendingTickets.map((t) => t.ticket),
+        oppositeGroup: {
+          label: "NON-NAMO",
+          tickets: nonNamoTickets.map((t) => t.ticket),
+        },
+        unclassifiedTickets: unclassifiedTickets.map((t) => t.ticket),
+        nonPmsTickets: nonAutoPmsTickets,
+      });
 
       const assembled = assembleCancellationOutputs({
         mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for NAMO tickets (Total: ${total} tickets).`,
@@ -1770,7 +2040,6 @@ export function processAlgo2NamoClassification(
         summaryRows,
         totalRow: { label: "Total Tickets Processed", count: total },
         postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
-        approvalSection,
         exceptionSections,
       });
 
@@ -2416,65 +2685,17 @@ export function processAlgo3NonNamoClassification(
       if (completedTickets.length > 0) summaryRows.push({ label: "Already Completed", count: completedTickets.length });
       if (unclassifiedTickets.length > 0) summaryRows.push({ label: "Blank / Unknown Account Group", count: unclassifiedTickets.length });
 
-      const approvalSection =
-        namoTickets.length > 0
-          ? buildApprovalRequirementSection({
-              sectionNumber: 2,
-              groupLabel: "NAMO",
-              approvals: [
-                "RM Approval",
-                "Approval from either Vishal Sir (CPSD) or Suraj Sir (UCPG)",
-              ],
-              tickets: namoTickets.map((t) => t.ticket),
-              requiredApprovalSummary: "RM & Vishal Sir / Suraj Sir Approval",
-            })
-          : undefined;
-
-      const exceptionSections: MailSectionItem[] = [];
-      if (approvalPendingTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Approval Pending Tickets (Total: ${approvalPendingTickets.length})`,
-            subtitle: "Approval is pending against the following ticket(s):",
-            tickets: approvalPendingTickets.map((t) => t.ticket),
-            statusValue: "Approval Pending",
-          })
-        );
-      }
-      if (mrCreatedTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Material Request (MR) Created Tickets (Total: ${mrCreatedTickets.length})`,
-            subtitle: "The following ticket(s) have an active Material Request created and cannot be cancelled:",
-            tickets: mrCreatedTickets.map((t) => t.ticket),
-            statusValue: "MR Raised",
-          })
-        );
-      }
-      if (parentWorkOrderTickets.length > 0) {
-        exceptionSections.push(buildParentLinkedExceptionSection(parentWorkOrderTickets));
-      }
-      if (unclassifiedTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Unverified / Blank Group Tickets (Total: ${unclassifiedTickets.length})`,
-            subtitle: "The following ticket(s) have a blank or unknown account group and cannot be processed until verified:",
-            tickets: unclassifiedTickets.map((t) => t.ticket),
-            statusValue: "Unverified / Blank Group",
-          })
-        );
-      }
-      if (nonAutoPmsTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Non-PMS Tickets (Total: ${nonAutoPmsTickets.length})`,
-            subtitle: "The following ticket(s) do not start with 'A' and are excluded from NON-NAMO cancellation:",
-            tickets: nonAutoPmsTickets,
-            ticketHeader: "Ticket Number",
-            statusValue: "Non-PMS Ticket",
-          })
-        );
-      }
+      const exceptionSections = buildStandardExceptionSections({
+        mrTickets: mrCreatedTickets.map((t) => t.ticket),
+        parentRows: parentWorkOrderTickets,
+        approvalSentTickets: approvalPendingTickets.map((t) => t.ticket),
+        oppositeGroup: {
+          label: "NAMO",
+          tickets: namoTickets.map((t) => t.ticket),
+        },
+        unclassifiedTickets: unclassifiedTickets.map((t) => t.ticket),
+        nonPmsTickets: nonAutoPmsTickets,
+      });
 
       const assembled = assembleCancellationOutputs({
         mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for NON-NAMO tickets (Total: ${total} tickets).`,
@@ -2484,7 +2705,6 @@ export function processAlgo3NonNamoClassification(
         summaryRows,
         totalRow: { label: "Total Tickets Processed", count: total },
         postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
-        approvalSection,
         exceptionSections,
       });
 
@@ -2919,15 +3139,16 @@ export function processAlgo1CcoStep3Classification(
     const isLocked =
       isEntityLockedError(status) ||
       isEntityLockedError(line) ||
-      rawTokens.some(isEntityLockedError) ||
-      isApprovalSent;
+      rawTokens.some(isEntityLockedError);
 
     if (isAutoPms) {
       isEligible = false;
       skipReason = "Auto PMS ticket (Excluded from CCO Cancellation - requires approval)";
     } else if (isLocked || isApprovalSent) {
       isEligible = false;
-      skipReason = "Approval Pending (Record Locked in Salesforce)";
+      skipReason = isLocked
+        ? "Approval Pending (Record Locked in Salesforce)"
+        : "Approval Pending (Is_Approval_Sent is true)";
     } else if (isMrCreated) {
       isEligible = false;
       skipReason = "MR Raised (Material Request Created / Is_MR_Created is true)";
@@ -3024,40 +3245,14 @@ export function processAlgo1CcoStep3Classification(
       if (canceledTickets.length > 0) summaryRows.push({ label: "Already Canceled", count: canceledTickets.length });
       if (completedTickets.length > 0) summaryRows.push({ label: "Already Completed", count: completedTickets.length });
 
-      const exceptionSections: MailSectionItem[] = [];
-      if (approvalPendingTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Approval Pending Tickets (Total: ${approvalPendingTickets.length})`,
-            subtitle: "Approval is pending against the following ticket(s):",
-            tickets: approvalPendingTickets.map((t) => t.ticket),
-            statusValue: "Approval Pending",
-          })
-        );
-      }
-      if (autoPmsTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Auto PMS Tickets (Requires Approval) (Total: ${autoPmsTickets.length})`,
-            subtitle: "The following Auto PMS ticket(s) cannot be cancelled under CCO without department approval (Suraj Sir - UCPG / Vishal Sir - CPSD):",
-            tickets: autoPmsTickets.map((t) => t.ticket),
-            statusValue: "Requires UCPG / CPSD Approval",
-          })
-        );
-      }
-      if (mrCreatedTickets.length > 0) {
-        exceptionSections.push(
-          buildTicketListSection({
-            title: `Material Request (MR) Created Tickets (Total: ${mrCreatedTickets.length})`,
-            subtitle: "The following ticket(s) have an active Material Request created and cannot be cancelled:",
-            tickets: mrCreatedTickets.map((t) => t.ticket),
-            statusValue: "MR Raised",
-          })
-        );
-      }
-      if (parentWorkOrderTickets.length > 0) {
-        exceptionSections.push(buildParentLinkedExceptionSection(parentWorkOrderTickets));
-      }
+      const exceptionSections = buildStandardExceptionSections({
+        mrTickets: mrCreatedTickets.map((t) => t.ticket),
+        parentRows: parentWorkOrderTickets,
+        lockedTickets: approvalPendingTickets.filter((t) => t.isLocked).map((t) => t.ticket),
+        approvalSentTickets: approvalPendingTickets.filter((t) => !t.isLocked).map((t) => t.ticket),
+        autoPmsTickets: autoPmsTickets.map((t) => t.ticket),
+        completedTickets: completedTickets.map((t) => t.ticket),
+      });
 
       const assembled = assembleCancellationOutputs({
         mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: ${total} tickets).`,
@@ -3725,7 +3920,6 @@ function buildAccountCheckExecutionSummary(
   const recordLockedTickets = Array.from(
     new Set([...cleanedLockedTickets, ...lockedRowTickets])
   );
-  const recordLockedCount = recordLockedTickets.length;
 
   // 4. Approval Pending tickets (Is_Approval_Sent__c is true, excluding record-locked)
   const approvalSentTickets = allRows
@@ -3736,7 +3930,6 @@ function buildAccountCheckExecutionSummary(
     )
     .map((r) => r.ticket)
     .filter(Boolean);
-  const approvalSentCount = approvalSentTickets.length;
 
   // 5. Failed tickets (excludes any ticket in recordLockedTickets or approvalSentTickets)
   let cleanedFailedTickets = Array.from(
@@ -3766,6 +3959,8 @@ function buildAccountCheckExecutionSummary(
     }
   }
 
+  const recordLockedCount = recordLockedTickets.length;
+  const approvalSentCount = approvalSentTickets.length;
   const failedCount = cleanedFailedTickets.length;
 
   // 6. MR Raised
@@ -3819,78 +4014,25 @@ function buildAccountCheckExecutionSummary(
   const targetTotal = mode === "NON-NAMO" ? totalNonNamo : totalNamo;
   const successfullyCancelled = Math.max(0, targetTotal - uncancelledSet.size);
 
-  // 10. Active Exception Categories (Only include categories with count > 0)
-  const activeExceptions: MailSectionItem[] = [];
+  const modeLabel = mode === "NON-NAMO" ? "Non-NAMO" : "NAMO";
 
-  if (nonPmsCount > 0) {
-    activeExceptions.push(
-      buildTicketListSection({
-        title: `Non-PMS Tickets (Total: ${nonPmsCount})`,
-        tickets: nonPmsTickets,
-        ticketHeader: "Ticket Number",
-        statusValue: "Non-PMS Ticket",
-      })
-    );
-  }
-
-  if (recordLockedCount > 0) {
-    activeExceptions.push(
-      buildTicketListSection({
-        title: `Approval Pending (Record Locked) Tickets (Total: ${recordLockedCount})`,
-        subtitle: "The following ticket(s) are locked in Salesforce:",
-        tickets: recordLockedTickets,
-        statusValue: "Locked in Salesforce",
-      })
-    );
-  }
-
-  if (approvalSentCount > 0) {
-    activeExceptions.push(
-      buildTicketListSection({
-        title: `Approval Pending Tickets (Total: ${approvalSentCount})`,
-        subtitle: "Approval is pending against the following ticket(s):",
-        tickets: approvalSentTickets,
-        statusValue: "Approval Pending",
-      })
-    );
-  }
-
-  if (failedCount > 0) {
-    activeExceptions.push(
-      buildTicketListSection({
-        title: `Failed ${mode === "NON-NAMO" ? "Non-NAMO" : "NAMO"} PMS Tickets (Total: ${failedCount})`,
-        tickets: cleanedFailedTickets,
-        statusValue: "Cancellation Failed",
-      })
-    );
-  }
-
-  if (mrRaisedCount > 0) {
-    activeExceptions.push(
-      buildTicketListSection({
-        title: `MR Raised Tickets (Total: ${mrRaisedCount})`,
-        tickets: mrRaisedTickets,
-        statusValue: "MR Raised",
-      })
-    );
-  }
-
-  if (parentTicketCount > 0) {
-    activeExceptions.push(buildParentLinkedExceptionSection(parentLinkedRows));
-  }
-
-  if (completedCount > 0) {
-    activeExceptions.push(
-      buildTicketListSection({
-        title: `Already Completed Tickets (Total: ${completedCount})`,
-        tickets: completedTickets,
-        statusValue: "Completed",
-      })
-    );
-  }
+  // 10. Active Exception Categories (All pending/excluded categories under Section 2; approval tickets unified in one box)
+  const activeExceptions = buildStandardExceptionSections({
+    mrTickets: mrRaisedTickets,
+    parentRows: parentLinkedRows,
+    lockedTickets: recordLockedTickets,
+    approvalSentTickets,
+    oppositeGroup:
+      mode === "NON-NAMO"
+        ? { label: "NAMO", tickets: namoTickets }
+        : { label: "NON-NAMO", tickets: nonNamoTickets },
+    failedTickets: cleanedFailedTickets,
+    failedModeLabel: `${modeLabel} PMS`,
+    nonPmsTickets,
+    completedTickets,
+  });
 
   // 11. Summary Table Rows (Clean neutral styling, zero multi-colored rows)
-  const modeLabel = mode === "NON-NAMO" ? "Non-NAMO" : "NAMO";
   const summaryRows: SummaryCountRow[] = [];
   if (nonPmsCount > 0) summaryRows.push({ label: "Total Non-PMS Tickets", count: nonPmsCount, boldCount: false });
   if (totalNamo > 0) summaryRows.push({ label: "Total NAMO PMS Tickets", count: totalNamo, indent: true });
@@ -3903,27 +4045,6 @@ function buildAccountCheckExecutionSummary(
   if (parentTicketCount > 0) summaryRows.push({ label: "Parent Ticket Present", count: parentTicketCount });
   if (completedCount > 0) summaryRows.push({ label: "Already Completed", count: completedCount });
 
-  // 12. Optional Section 2: Approval Requirement for opposite group
-  const approvalSection =
-    mode === "NON-NAMO"
-      ? buildApprovalRequirementSection({
-          sectionNumber: 2,
-          groupLabel: "NAMO",
-          approvals: [
-            "RM Approval",
-            "Approval from either Vishal Sir (CPSD) or Suraj Sir (UCPG)",
-          ],
-          tickets: namoTickets,
-          requiredApprovalSummary: "RM & Vishal Sir / Suraj Sir Approval",
-        })
-      : buildApprovalRequirementSection({
-          sectionNumber: 2,
-          groupLabel: "NON-NAMO",
-          approvals: ["RM Approval"],
-          tickets: nonNamoTickets,
-          requiredApprovalSummary: "RM Approval",
-        });
-
   return assembleCancellationOutputs({
     mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for a total of ${totalTickets} tickets.`,
     mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for a total of <strong>${totalTickets} tickets</strong>.`,
@@ -3932,7 +4053,6 @@ function buildAccountCheckExecutionSummary(
     summaryRows,
     totalRow: { label: "Total Tickets Processed", count: totalTickets },
     postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
-    approvalSection,
     exceptionSections: activeExceptions,
   });
 }
@@ -4124,50 +4244,19 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     if (namoCanceled.length > 0) summaryRows.push({ label: "Already Canceled", count: namoCanceled.length });
     if (namoCompleted.length > 0) summaryRows.push({ label: "Already Completed", count: namoCompleted.length });
 
-    const approvalSection =
-      namoResult.nonNamoTickets && namoResult.nonNamoTickets.length > 0
-        ? buildApprovalRequirementSection({
-            sectionNumber: 2,
-            groupLabel: "NON-NAMO",
-            approvals: ["RM Approval"],
-            tickets: namoResult.nonNamoTickets.map((t) => t.ticket),
-            requiredApprovalSummary: "RM Approval",
-          })
-        : undefined;
-
-    const exceptionSections: MailSectionItem[] = [];
-    if (unifiedApprovalPendingCount > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Approval Pending Tickets (Total: ${unifiedApprovalPendingCount})`,
-          subtitle: "Approval is pending against the following ticket(s):",
-          tickets: unifiedApprovalPending,
-          statusValue: "Approval Pending",
-        })
-      );
-    }
-    if (cleanOtherFailedCount > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Failed NAMO PMS Tickets (Total: ${cleanOtherFailedCount})`,
-          tickets: cleanOtherFailedTickets,
-          statusValue: "Cancellation Failed",
-        })
-      );
-    }
-    if (namoResult.mrCreatedTickets && namoResult.mrCreatedTickets.length > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Material Request (MR) Created Tickets (Total: ${namoResult.mrCreatedTickets.length})`,
-          subtitle: "The following ticket(s) have an active Material Request created and cannot be cancelled:",
-          tickets: namoResult.mrCreatedTickets.map((t) => t.ticket),
-          statusValue: "MR Raised",
-        })
-      );
-    }
-    if (namoResult.parentWorkOrderTickets && namoResult.parentWorkOrderTickets.length > 0) {
-      exceptionSections.push(buildParentLinkedExceptionSection(namoResult.parentWorkOrderTickets));
-    }
+    const lockedSet = new Set(lockedTickets);
+    const exceptionSections = buildStandardExceptionSections({
+      mrTickets: (namoResult.mrCreatedTickets || []).map((t) => t.ticket),
+      parentRows: namoResult.parentWorkOrderTickets || [],
+      lockedTickets: unifiedApprovalPending.filter((t) => lockedSet.has(t)),
+      approvalSentTickets: unifiedApprovalPending.filter((t) => !lockedSet.has(t)),
+      oppositeGroup: {
+        label: "NON-NAMO",
+        tickets: (namoResult.nonNamoTickets || []).map((t) => t.ticket),
+      },
+      failedTickets: cleanOtherFailedTickets,
+      failedModeLabel: "NAMO PMS",
+    });
 
     return assembleCancellationOutputs({
       mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for NAMO tickets (Total: ${totalNamo} tickets).`,
@@ -4177,7 +4266,6 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
       summaryRows,
       totalRow: { label: "Total Tickets Processed", count: totalNamo },
       postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
-      approvalSection,
       exceptionSections,
     });
   } else if (cancellationType === "NAMO") {
@@ -4264,53 +4352,19 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     if (nonNamoCompleted.length > 0) summaryRows.push({ label: "Already Completed", count: nonNamoCompleted.length });
     if (nonNamoResult.unclassifiedTickets.length > 0) summaryRows.push({ label: "Unclassified / Blank Group", count: nonNamoResult.unclassifiedTickets.length });
 
-    const approvalSection =
-      nonNamoResult.namoTickets && nonNamoResult.namoTickets.length > 0
-        ? buildApprovalRequirementSection({
-            sectionNumber: 2,
-            groupLabel: "NAMO",
-            approvals: [
-              "RM Approval",
-              "Approval from either Vishal Sir (CPSD) or Suraj Sir (UCPG)",
-            ],
-            tickets: nonNamoResult.namoTickets.map((t) => t.ticket),
-            requiredApprovalSummary: "RM & Vishal Sir / Suraj Sir Approval",
-          })
-        : undefined;
-
-    const exceptionSections: MailSectionItem[] = [];
-    if (unifiedApprovalPendingCount > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Approval Pending Tickets (Total: ${unifiedApprovalPendingCount})`,
-          subtitle: "Approval is pending against the following ticket(s):",
-          tickets: unifiedApprovalPending,
-          statusValue: "Approval Pending",
-        })
-      );
-    }
-    if (cleanOtherFailedCount > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Failed NON-NAMO PMS Tickets (Total: ${cleanOtherFailedCount})`,
-          tickets: cleanOtherFailedTickets,
-          statusValue: "Cancellation Failed",
-        })
-      );
-    }
-    if (nonNamoResult.mrCreatedTickets && nonNamoResult.mrCreatedTickets.length > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Material Request (MR) Created Tickets (Total: ${nonNamoResult.mrCreatedTickets.length})`,
-          subtitle: "The following ticket(s) have an active Material Request created and cannot be cancelled:",
-          tickets: nonNamoResult.mrCreatedTickets.map((t) => t.ticket),
-          statusValue: "MR Raised",
-        })
-      );
-    }
-    if (nonNamoResult.parentWorkOrderTickets && nonNamoResult.parentWorkOrderTickets.length > 0) {
-      exceptionSections.push(buildParentLinkedExceptionSection(nonNamoResult.parentWorkOrderTickets));
-    }
+    const lockedSet = new Set(lockedTickets);
+    const exceptionSections = buildStandardExceptionSections({
+      mrTickets: (nonNamoResult.mrCreatedTickets || []).map((t) => t.ticket),
+      parentRows: nonNamoResult.parentWorkOrderTickets || [],
+      lockedTickets: unifiedApprovalPending.filter((t) => lockedSet.has(t)),
+      approvalSentTickets: unifiedApprovalPending.filter((t) => !lockedSet.has(t)),
+      oppositeGroup: {
+        label: "NAMO",
+        tickets: (nonNamoResult.namoTickets || []).map((t) => t.ticket),
+      },
+      failedTickets: cleanOtherFailedTickets,
+      failedModeLabel: "NON-NAMO PMS",
+    });
 
     return assembleCancellationOutputs({
       mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for NON-NAMO tickets (Total Auto PMS: ${totalAuto} tickets).`,
@@ -4320,12 +4374,16 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
       summaryRows,
       totalRow: { label: "Total Tickets Processed", count: nonNamoResult.allRecords.length || totalAuto },
       postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
-      approvalSection,
       exceptionSections,
     });
   }
 
   // 3.5 CCO Cancellation Mode (with rich CCO classification result)
+  const parsedExtraAutoPmsRows =
+    cancellationType === "CCO" ? parseAutoPmsApprovalSegment(trimmedApprovalExtra) : [];
+  const effectiveExtraText = parsedExtraAutoPmsRows.length > 0 ? "" : approvalExtraBlock;
+  const effectiveExtraHtml = parsedExtraAutoPmsRows.length > 0 ? "" : approvalExtraHtmlBlock;
+
   if (
     cancellationType === "CCO" &&
     ccoResult &&
@@ -4342,82 +4400,62 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     );
     const unifiedApprovalPendingCount = unifiedApprovalPending.length;
     const cleanOtherFailedCount = cleanOtherFailedTickets.length;
-    const totalCco =
+
+    const mergedAutoPmsRows = mergeAutoPmsRows(
+      (ccoResult.autoPmsTickets || []).map((t: CcoTicketItem) => t.ticket),
+      parsedExtraAutoPmsRows
+    );
+    const ccoRecordTicketSet = new Set(ccoResult.allRecords.map((r: CcoTicketItem) => r.ticket));
+    const extraAutoPmsOnlyCount = mergedAutoPmsRows.filter((r) => !ccoRecordTicketSet.has(r.ticket)).length;
+    const baseCcoCount =
       ccoResult.allRecords.length > 0
         ? ccoResult.allRecords.length
         : totalTickets || (ccoResult.allTickets.length ?? 0);
+    const totalCco = baseCcoCount + extraAutoPmsOnlyCount;
 
-    if (totalFailedCount === 0 && unifiedApprovalPendingCount === 0) {
-      if (ccoResult.allSkippedTickets.length === 0) {
-        const mailText = `Dear Team,\n\nCancellation has been done successfully.\n\nTotal Tickets: ${totalCco}${approvalExtraBlock}`;
-        const postText = `@taguser \nCancellation has been done successfully.\n\nTotal Tickets: ${totalCco}${approvalExtraBlock}`;
-        const mailHtml = `<div style="font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; line-height: 1.35; color: inherit;">${renderEmailHeader("Dear Team,")}<p style="margin: 0 0 10px 0;">Cancellation has been done successfully.</p><p style="margin: 0 0 10px 0;">Total Tickets: ${totalCco}</p>${approvalExtraHtmlBlock}</div>`;
-        const postHtml = `<p>@taguser </p><p>Cancellation has been done successfully.</p><p>Total Tickets: ${totalCco}</p>${approvalExtraHtmlBlock}`;
-        return { mailText, mailHtml, postText, postHtml };
-      }
-      return {
-        mailText: `${ccoResult.ccoMailOutputText}${approvalExtraBlock}`,
-        mailHtml: `${ccoResult.ccoMailOutputHtml}${approvalExtraHtmlBlock}`,
-        postText: `${ccoResult.ccoPostOutputText}${approvalExtraBlock}`,
-        postHtml: `${ccoResult.ccoPostOutputHtml}${approvalExtraHtmlBlock}`,
-      };
+    if (
+      totalFailedCount === 0 &&
+      unifiedApprovalPendingCount === 0 &&
+      ccoResult.allSkippedTickets.length === 0 &&
+      mergedAutoPmsRows.length === 0
+    ) {
+      const mailText = `Dear Team,\n\nCancellation has been done successfully.\n\nTotal Tickets: ${totalCco}${effectiveExtraText}`;
+      const postText = `@taguser \nCancellation has been done successfully.\n\nTotal Tickets: ${totalCco}${effectiveExtraText}`;
+      const mailHtml = `<div style="font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; line-height: 1.35; color: inherit;">${renderEmailHeader("Dear Team,")}<p style="margin: 0 0 10px 0;">Cancellation has been done successfully.</p><p style="margin: 0 0 10px 0;">Total Tickets: ${totalCco}</p>${effectiveExtraHtml}</div>`;
+      const postHtml = `<p>@taguser </p><p>Cancellation has been done successfully.</p><p>Total Tickets: ${totalCco}</p>${effectiveExtraHtml}`;
+      return { mailText, mailHtml, postText, postHtml };
     }
 
     const ccoCanceled = ccoResult.canceledTickets || ccoResult.completedOrCanceledTickets.filter((t) => isStatusCanceled(t.status));
     const ccoCompleted = ccoResult.completedTickets || ccoResult.completedOrCanceledTickets.filter((t) => !isStatusCanceled(t.status));
+    const cancelledCcoCount =
+      totalFailedCount === 0 && unifiedApprovalPendingCount === 0
+        ? ccoResult.ccoCancellationTickets.length
+        : successCount;
     const summaryRows: SummaryCountRow[] = [];
-    if (successCount > 0) summaryRows.push({ label: "Cancelled (CCO)", count: successCount, boldLabel: true });
+    if (cancelledCcoCount > 0) summaryRows.push({ label: "Cancelled (CCO)", count: cancelledCcoCount, boldLabel: true });
     if (unifiedApprovalPendingCount > 0) summaryRows.push({ label: "Approval Pending", count: unifiedApprovalPendingCount, boldLabel: true });
     if (cleanOtherFailedCount > 0) summaryRows.push({ label: "Failed CCO Tickets", count: cleanOtherFailedCount, boldLabel: true });
-    if (ccoResult.autoPmsTickets.length > 0) summaryRows.push({ label: "Auto PMS Tickets (Requires Approval)", count: ccoResult.autoPmsTickets.length });
+    if (mergedAutoPmsRows.length > 0) summaryRows.push({ label: "Auto PMS Tickets (Requires Approval)", count: mergedAutoPmsRows.length });
     if (ccoResult.mrCreatedTickets && ccoResult.mrCreatedTickets.length > 0) summaryRows.push({ label: "MR Raised", count: ccoResult.mrCreatedTickets.length });
     if (ccoResult.parentWorkOrderTickets.length > 0) summaryRows.push({ label: "Parent Ticket Present", count: ccoResult.parentWorkOrderTickets.length });
     if (ccoCanceled.length > 0) summaryRows.push({ label: "Already Canceled", count: ccoCanceled.length });
     if (ccoCompleted.length > 0) summaryRows.push({ label: "Already Completed", count: ccoCompleted.length });
 
-    const exceptionSections: MailSectionItem[] = [];
-    if (unifiedApprovalPendingCount > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Approval Pending Tickets (Total: ${unifiedApprovalPendingCount})`,
-          subtitle: "Approval is pending against the following ticket(s):",
-          tickets: unifiedApprovalPending,
-          statusValue: "Approval Pending",
-        })
-      );
-    }
-    if (cleanOtherFailedCount > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Failed CCO Tickets (Total: ${cleanOtherFailedCount})`,
-          tickets: cleanOtherFailedTickets,
-          statusValue: "Cancellation Failed",
-        })
-      );
-    }
-    if (ccoResult.autoPmsTickets.length > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Auto PMS Tickets (Requires Approval) (Total: ${ccoResult.autoPmsTickets.length})`,
-          subtitle: "The following Auto PMS ticket(s) cannot be cancelled under CCO without department approval (Suraj Sir - UCPG / Vishal Sir - CPSD):",
-          tickets: ccoResult.autoPmsTickets.map((t: CcoTicketItem) => t.ticket),
-          statusValue: "Requires UCPG / CPSD Approval",
-        })
-      );
-    }
-    if (ccoResult.mrCreatedTickets && ccoResult.mrCreatedTickets.length > 0) {
-      exceptionSections.push(
-        buildTicketListSection({
-          title: `Material Request (MR) Created Tickets (Total: ${ccoResult.mrCreatedTickets.length})`,
-          subtitle: "The following ticket(s) have an active Material Request created and cannot be cancelled:",
-          tickets: ccoResult.mrCreatedTickets.map((t: CcoTicketItem) => t.ticket),
-          statusValue: "MR Raised",
-        })
-      );
-    }
-    if (ccoResult.parentWorkOrderTickets.length > 0) {
-      exceptionSections.push(buildParentLinkedExceptionSection(ccoResult.parentWorkOrderTickets));
-    }
+    const lockedSet = new Set([
+      ...lockedTickets,
+      ...ccoResult.approvalPendingTickets.filter((t: CcoTicketItem) => t.isLocked).map((t: CcoTicketItem) => t.ticket),
+    ]);
+    const exceptionSections = buildStandardExceptionSections({
+      mrTickets: (ccoResult.mrCreatedTickets || []).map((t: CcoTicketItem) => t.ticket),
+      parentRows: ccoResult.parentWorkOrderTickets || [],
+      lockedTickets: unifiedApprovalPending.filter((t) => lockedSet.has(t)),
+      approvalSentTickets: unifiedApprovalPending.filter((t) => !lockedSet.has(t)),
+      autoPmsRows: mergedAutoPmsRows,
+      failedTickets: cleanOtherFailedTickets,
+      failedModeLabel: "CCO",
+      completedTickets: ccoCompleted.map((t: CcoTicketItem) => t.ticket),
+    });
 
     return assembleCancellationOutputs({
       mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: ${totalCco} tickets).`,
@@ -4428,45 +4466,32 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
       totalRow: { label: "Total Tickets Processed", count: totalCco },
       postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
       exceptionSections,
-      extraText: approvalExtraBlock,
-      extraHtml: approvalExtraHtmlBlock,
+      extraText: effectiveExtraText,
+      extraHtml: effectiveExtraHtml,
     });
   }
 
   // 4. CCO / Default Mode
-  if (totalFailedCount === 0) {
-    const mailText = `Dear Team,\n\nCancellation has been done successfully.\n\nTotal Tickets: ${totalTickets}${approvalExtraBlock}`;
-    const postText = `@taguser \nCancellation has been done successfully.\n\nTotal Tickets: ${totalTickets}${approvalExtraBlock}`;
-    const mailHtml = `<div style="font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; line-height: 1.35; color: inherit;">${renderEmailHeader("Dear Team,")}<p style="margin: 0 0 10px 0;">Cancellation has been done successfully.</p><p style="margin: 0 0 10px 0;">Total Tickets: ${totalTickets}</p>${approvalExtraHtmlBlock}</div>`;
-    const postHtml = `<p>@taguser </p><p>Cancellation has been done successfully.</p><p>Total Tickets: ${totalTickets}</p>${approvalExtraHtmlBlock}`;
+  if (totalFailedCount === 0 && parsedExtraAutoPmsRows.length === 0) {
+    const mailText = `Dear Team,\n\nCancellation has been done successfully.\n\nTotal Tickets: ${totalTickets}${effectiveExtraText}`;
+    const postText = `@taguser \nCancellation has been done successfully.\n\nTotal Tickets: ${totalTickets}${effectiveExtraText}`;
+    const mailHtml = `<div style="font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; line-height: 1.35; color: inherit;">${renderEmailHeader("Dear Team,")}<p style="margin: 0 0 10px 0;">Cancellation has been done successfully.</p><p style="margin: 0 0 10px 0;">Total Tickets: ${totalTickets}</p>${effectiveExtraHtml}</div>`;
+    const postHtml = `<p>@taguser </p><p>Cancellation has been done successfully.</p><p>Total Tickets: ${totalTickets}</p>${effectiveExtraHtml}`;
     return { mailText, mailHtml, postText, postHtml };
   }
 
   const fallbackSummaryRows: SummaryCountRow[] = [];
-  if (successCount > 0) fallbackSummaryRows.push({ label: "Cancelled Tickets", count: successCount, boldLabel: true });
+  if (successCount > 0) fallbackSummaryRows.push({ label: cancellationType === "CCO" ? "Cancelled (CCO)" : "Cancelled Tickets", count: successCount, boldLabel: true });
   if (lockedTickets.length > 0) fallbackSummaryRows.push({ label: "Approval Pending", count: lockedTickets.length, boldLabel: true });
   if (otherFailedCount > 0) fallbackSummaryRows.push({ label: "Failed Tickets", count: otherFailedCount, boldLabel: true });
+  if (parsedExtraAutoPmsRows.length > 0) fallbackSummaryRows.push({ label: "Auto PMS Tickets (Requires Approval)", count: parsedExtraAutoPmsRows.length });
 
-  const fallbackExceptions: MailSectionItem[] = [];
-  if (lockedTickets.length > 0) {
-    fallbackExceptions.push(
-      buildTicketListSection({
-        title: `Approval Pending Tickets (Total: ${lockedTickets.length})`,
-        subtitle: "Approval is pending against the following ticket(s):",
-        tickets: lockedTickets,
-        statusValue: "Approval Pending",
-      })
-    );
-  }
-  if (otherFailedCount > 0) {
-    fallbackExceptions.push(
-      buildTicketListSection({
-        title: `Failed Tickets (Total: ${otherFailedCount})`,
-        tickets: otherFailedTickets,
-        statusValue: "Cancellation Failed",
-      })
-    );
-  }
+  const fallbackExceptions = buildStandardExceptionSections({
+    lockedTickets,
+    autoPmsRows: parsedExtraAutoPmsRows,
+    failedTickets: otherFailedTickets,
+    failedModeLabel: cancellationType === "CCO" ? "CCO" : "",
+  });
 
   return assembleCancellationOutputs({
     mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for a total of ${totalTickets} tickets.`,
@@ -4477,7 +4502,7 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     totalRow: { label: "Total Tickets Processed", count: totalTickets },
     postSummaryRows: fallbackSummaryRows.map((r) => ({ label: r.label, count: r.count })),
     exceptionSections: fallbackExceptions,
-    extraText: approvalExtraBlock,
-    extraHtml: approvalExtraHtmlBlock,
+    extraText: effectiveExtraText,
+    extraHtml: effectiveExtraHtml,
   });
 }
