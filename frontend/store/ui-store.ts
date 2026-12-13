@@ -1,4 +1,12 @@
 import { create } from "zustand";
+import {
+  DEFAULT_VISUAL_ERGONOMICS,
+  applyVisualErgonomicsToDocument,
+  loadVisualErgonomics,
+  resetVisualErgonomics as resetStoredVisualErgonomics,
+  saveVisualErgonomics,
+  type VisualErgonomicsSettings,
+} from "@/lib/visual-ergonomics";
 
 export type DockTool = "soql-runner" | "ticket-cleaner" | "warranty-lookup" | "manual-search";
 export type DockWidth = "compact" | "wide" | "split";
@@ -106,6 +114,16 @@ interface UIState {
   setWallpaperOpacity: (opacity: number) => void;
   setWallpaperSpeed: (speed: "adaptive" | "ultra" | "normal" | "slow" | "paused") => void;
   setWallpaperModalOpen: (open: boolean) => void;
+
+  // Visual Ergonomics & Density Controls
+  ergonomics: VisualErgonomicsSettings;
+  ergonomicsHydrated: boolean;
+  ergonomicsModalOpen: boolean;
+  hydrateVisualErgonomics: () => void;
+  updateVisualErgonomics: (partial: Partial<VisualErgonomicsSettings>) => void;
+  setVisualErgonomics: (settings: VisualErgonomicsSettings) => void;
+  resetVisualErgonomics: () => void;
+  setErgonomicsModalOpen: (open: boolean) => void;
 
   // Startup Case Owner Identity & Vertical Name Rail (Synced directly with Case Owners master)
   activeUserId: string;
@@ -339,6 +357,42 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   setWallpaperModalOpen: (open: boolean) => set({ wallpaperModalOpen: open }),
+
+  // Visual Ergonomics & Density Controls
+  ergonomics: DEFAULT_VISUAL_ERGONOMICS,
+  ergonomicsHydrated: false,
+  ergonomicsModalOpen: false,
+
+  hydrateVisualErgonomics: () => {
+    if (typeof window === "undefined" || get().ergonomicsHydrated) return;
+    const loaded = loadVisualErgonomics();
+    applyVisualErgonomicsToDocument(loaded);
+    set({ ergonomics: loaded, ergonomicsHydrated: true });
+  },
+
+  updateVisualErgonomics: (partial) => {
+    const next = saveVisualErgonomics({
+      ...get().ergonomics,
+      ...partial,
+      version: 1,
+    });
+    applyVisualErgonomicsToDocument(next);
+    set({ ergonomics: next, ergonomicsHydrated: true });
+  },
+
+  setVisualErgonomics: (settings) => {
+    const next = saveVisualErgonomics(settings);
+    applyVisualErgonomicsToDocument(next);
+    set({ ergonomics: next, ergonomicsHydrated: true });
+  },
+
+  resetVisualErgonomics: () => {
+    const reset = resetStoredVisualErgonomics();
+    applyVisualErgonomicsToDocument(reset);
+    set({ ergonomics: reset, ergonomicsHydrated: true });
+  },
+
+  setErgonomicsModalOpen: (open: boolean) => set({ ergonomicsModalOpen: open }),
 
   // Startup Case Owner Identity & Vertical Name Rail (SSR-safe defaults, synced with Case Owners DB)
   activeUserId: "",

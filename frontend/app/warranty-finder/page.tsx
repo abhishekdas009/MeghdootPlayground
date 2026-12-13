@@ -2,10 +2,16 @@
 import { trackDashboardEvent } from "@/lib/dashboard-tracker";
 import { TranslucentDatePicker } from "@/components/ui/translucent-date-picker";
 import { NoResultsIllustration } from "@/components/ui/illustrations";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, type KeyboardEvent } from "react";
+import { toast } from "sonner";
 import { FuzzyAutocompleteInput } from "@/components/warranty/fuzzy-autocomplete-input";
 import { WarrantyTimelineGauge } from "@/components/warranty/warranty-timeline-gauge";
 import { BLUESTAR_POPULAR_MODELS } from "@/lib/fuzzy-matcher";
+import {
+  DEFAULT_WARRANTY_BRANCHES,
+  formatWarrantyBranchSummary,
+  mergeWarrantyBranchOptions,
+} from "@/lib/warranty";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import {
@@ -20,143 +26,16 @@ import {
   Box,
   CalendarDays,
   Copy,
-  X,
-  ShieldCheck,
   Shield,
-  ChevronDown,
   Clock,
   Building2,
   FileText,
   LayoutGrid,
   List,
+  Keyboard,
 } from "lucide-react";
 import { GlassSpotlightCard } from "@/components/ui/glass-primitives";
 import { GLASS_TAB_SPRING, EASE_120HZ, PANEL_SWAP_MOTION } from "@/lib/motion";
-const BRANCHES = [
-  "Mumbai",
-  "Coimbatore",
-  "Thane",
-  "Vizag",
-  "Secunderabad",
-  "Cochin",
-  "Trivandrum",
-  "Chennai",
-  "Puducherry",
-  "Bangalore",
-  "Uttarakhand",
-  "Ghaziabad",
-  "Lucknow",
-  "Jaipur",
-  "Delhi",
-  "Gurgaon",
-  "Jammu and Kashmir",
-  "Chandigarh",
-  "Ludhiana",
-  "Guwahati",
-  "Tripura",
-  "Jamshedpur",
-  "Meghalaya",
-  "Patna",
-  "Kolkata",
-  "Goa",
-  "Pune",
-  "Bhubaneswar",
-  "Raipur",
-  "Bhopal",
-  "Nagpur",
-  "Ahmedabad",
-  "Baroda",
-  "Indore",
-  "Vijayawada",
-  "Kochi",
-  "gurugram",
-  "nashik",
-];
-function AutocompleteInput({
-  value,
-  onChange,
-  options,
-  placeholder,
-  required = false,
-}: {
-  value: string;
-  onChange: (val: string) => void;
-  options: string[];
-  placeholder: string;
-  required?: boolean;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (
-        wrapperRef.current &&
-        !wrapperRef.current.contains(event.target as Node)
-      ) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-  const filteredOptions = options.filter((opt) =>
-    opt.toLowerCase().includes(value.toLowerCase()),
-  );
-  return (
-    <div ref={wrapperRef} className="relative w-full">
-      <div className="glass-field-well px-3.5 py-1.5 flex items-center justify-between transition-all">
-        <input
-          type="text"
-          required={required}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setIsOpen(true);
-          }}
-          onFocus={() => setIsOpen(true)}
-          className="w-full bg-transparent border-none outline-none focus:ring-0 shadow-none text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-400 p-0"
-          style={{ border: "none", outline: "none", boxShadow: "none", background: "transparent" }}
-        />
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          className="text-muted-foreground hover:text-foreground shrink-0 ml-1.5 focus:outline-none"
-        >
-          <ChevronDown
-            className={cn(
-              "h-4 w-4 transition-transform duration-200",
-              isOpen && "rotate-180 text-sky-500",
-            )}
-          />
-        </button>
-      </div>
-      <AnimatePresence>
-        {isOpen && filteredOptions.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            className="absolute z-50 w-full mt-2 rounded-2xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-[#080b12]/95 backdrop-blur-2xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto custom-scrollbar p-1.5 space-y-0.5"
-          >
-            {filteredOptions.map((opt, i) => (
-              <div
-                key={i}
-                onClick={() => {
-                  onChange(opt);
-                  setIsOpen(false);
-                }}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-sky-500/10 hover:text-sky-500 rounded-xl transition-colors cursor-pointer"
-              >
-                {opt}
-              </div>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
 
 function getWarrantyCategoryTag(termName: string): { label: string; color: string } {
   const upper = (termName || "").toUpperCase();
@@ -221,9 +100,23 @@ export default function WarrantyFinderPage() {
   const [subFamily, setSubFamily] = useState("");
   const [dbModels, setDbModels] = useState<string[]>([]);
   const [dbSubFamilies, setDbSubFamilies] = useState<string[]>([]);
+  const [dbBranches, setDbBranches] = useState<string[]>([...DEFAULT_WARRANTY_BRANCHES]);
+  const [branchBadges, setBranchBadges] = useState<Record<string, string>>({});
+  const [branchSource, setBranchSource] = useState<"database" | "fallback">("fallback");
+
+  const modelInputRef = useRef<HTMLInputElement>(null);
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  const branchInputRef = useRef<HTMLInputElement>(null);
+  const subFamilyInputRef = useRef<HTMLInputElement>(null);
+  const searchFormRef = useRef<HTMLFormElement>(null);
+  const resultItemRefs = useRef<Array<HTMLElement | null>>([]);
+
   const allModels = useMemo(() => {
     return Array.from(new Set([...dbModels, ...BLUESTAR_POPULAR_MODELS]));
   }, [dbModels]);
+  const allBranches = useMemo(() => {
+    return mergeWarrantyBranchOptions(dbBranches);
+  }, [dbBranches]);
   const [searchResult, setSearchResult] = useState<any[] | null>(null);
   const [searchError, setSearchError] = useState("");
   const [copiedError, setCopiedError] = useState(false);
@@ -235,13 +128,12 @@ export default function WarrantyFinderPage() {
     success?: boolean;
     message?: string;
   }>({});
-  const [showQueryModal, setShowQueryModal] = useState(false);
   const [copied, setCopied] = useState(false);
   const soqlQuery = activeTab === 'model'
     ? "SELECT Warranty_Term__r.WarrantyTermName, Installation_date_operator__c, Installation_From__c, Installation_To__c, Warranty_Term__r.WarrantyDuration, Warranty_Term__r.WarrantyUnitOfTime, Branch_Operator__c, Branch__c, Model_Operator__c, Modals__c FROM Warranty_Conditions__c WHERE Warranty_Term__r.IsActive = true"
     : "SELECT Id, Product_Sub_Family__c, Product_Sub_Family_Operator__c, Warranty_Term__r.WarrantyTermName FROM Warranty_Conditions__c WHERE Warranty_Term__r.IsActive = true";
 
-  useEffect(() => {
+  const loadAutocompleteMetadata = useCallback(() => {
     fetch("/api/warranty-finder/models")
       .then((res) => res.json())
       .then((data) => {
@@ -263,7 +155,105 @@ export default function WarrantyFinderPage() {
       .catch((err) =>
         console.error("Failed to load sub-families for autocomplete", err),
       );
+
+    fetch("/api/warranty-finder/branches")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && Array.isArray(data.branches)) {
+          setDbBranches(data.branches);
+          setBranchSource(data.source === "database" && data.dbBranchCount > 0 ? "database" : "fallback");
+          if (Array.isArray(data.branchStats)) {
+            const badges: Record<string, string> = {};
+            for (const stat of data.branchStats as Array<{ name: string; ruleCount: number }>) {
+              if (stat?.name && stat.ruleCount > 0) {
+                badges[stat.name] = `${stat.ruleCount} rule${stat.ruleCount === 1 ? "" : "s"}`;
+              }
+            }
+            setBranchBadges(badges);
+          }
+        }
+      })
+      .catch((err) =>
+        console.error("Failed to load branches for autocomplete", err),
+      );
   }, []);
+
+  useEffect(() => {
+    loadAutocompleteMetadata();
+  }, [loadAutocompleteMetadata]);
+
+  // Global keyboard shortcuts inside Warranty Finder
+  useEffect(() => {
+    const handlePageKeyDown = (e: globalThis.KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        Boolean(target?.isContentEditable);
+
+      if (e.key === "/" && !isEditable && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (activeTab === "model") modelInputRef.current?.focus();
+        else subFamilyInputRef.current?.focus();
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === "1") {
+          e.preventDefault();
+          if (activeTab === "model") modelInputRef.current?.focus();
+          else subFamilyInputRef.current?.focus();
+        } else if (e.key === "2" && activeTab === "model") {
+          e.preventDefault();
+          dateInputRef.current?.focus();
+        } else if (e.key === "3" && activeTab === "model") {
+          e.preventDefault();
+          branchInputRef.current?.focus();
+        } else if (e.key.toLowerCase() === "v" && searchResult && searchResult.length > 0) {
+          e.preventDefault();
+          setResultsView((prev) => (prev === "compact" ? "table" : "compact"));
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handlePageKeyDown);
+    return () => window.removeEventListener("keydown", handlePageKeyDown);
+  }, [activeTab, searchResult]);
+
+  const handleTriggerSubmit = useCallback(() => {
+    searchFormRef.current?.requestSubmit();
+  }, []);
+
+  const handleResultKeyDown = useCallback(
+    (idx: number, termName: string, total: number) =>
+      (e: KeyboardEvent<HTMLElement>) => {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          const next = Math.min(total - 1, idx + 1);
+          resultItemRefs.current[next]?.focus();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (idx === 0) {
+            if (activeTab === "model") modelInputRef.current?.focus();
+            else subFamilyInputRef.current?.focus();
+          } else {
+            resultItemRefs.current[idx - 1]?.focus();
+          }
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          resultItemRefs.current[0]?.focus();
+        } else if (e.key === "End") {
+          e.preventDefault();
+          resultItemRefs.current[total - 1]?.focus();
+        } else if (e.key === "Enter" || e.key.toLowerCase() === "c") {
+          e.preventDefault();
+          navigator.clipboard.writeText(termName);
+          toast.success(`Copied warranty term: ${termName}`);
+        }
+      },
+    [activeTab],
+  );
   useEffect(() => {
     if (uploadStatus.message) {
       const timer = setTimeout(() => {
@@ -389,6 +379,7 @@ export default function WarrantyFinderPage() {
           message: `Successfully updated ${data.count} warranty terms in database.${warningNote}`,
         });
         setCsvText("");
+        loadAutocompleteMetadata();
       } else {
         setUploadStatus({
           success: false,
@@ -456,10 +447,20 @@ export default function WarrantyFinderPage() {
           transition={{ duration: 0.5, delay: 0.05, ease: "easeOut" }}
           className="flex justify-center mb-8 relative z-50"
         >
-          <div className="glass-mode-toggle p-1.5 inline-flex relative">
+          <div role="tablist" aria-label="Warranty search mode" className="glass-mode-toggle p-1.5 inline-flex relative">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'model'}
               onClick={() => { setActiveTab('model'); setSearchError(""); setSearchResult(null); }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  setActiveTab("subfamily");
+                  setSearchError("");
+                  setSearchResult(null);
+                }
+              }}
               className={cn(
                 "relative px-6 py-2 rounded-full text-sm font-bold transition-colors duration-200 z-10",
                 activeTab === 'model'
@@ -478,7 +479,17 @@ export default function WarrantyFinderPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'subfamily'}
               onClick={() => { setActiveTab('subfamily'); setSearchError(""); setSearchResult(null); }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  setActiveTab("model");
+                  setSearchError("");
+                  setSearchResult(null);
+                }
+              }}
               className={cn(
                 "relative px-6 py-2 rounded-full text-sm font-bold transition-colors duration-200 z-10",
                 activeTab === 'subfamily'
@@ -500,6 +511,7 @@ export default function WarrantyFinderPage() {
 
         {/* Search Bar - Unified Block */}
         <motion.form
+          ref={searchFormRef}
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.1, ease: "easeOut" }}
@@ -524,13 +536,20 @@ export default function WarrantyFinderPage() {
                         <Box className="h-5 w-5" strokeWidth={1.8} />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <label className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider mb-1 pl-0.5">
+                        <label
+                          htmlFor="warranty-model-input"
+                          className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider mb-1 pl-0.5"
+                        >
                           Model Number
                         </label>
                         <FuzzyAutocompleteInput
+                          id="warranty-model-input"
+                          inputRef={modelInputRef}
+                          ariaLabel="Model Number"
                           options={allModels}
                           value={modelNumber}
                           onChange={setModelNumber}
+                          onSubmitShortcut={handleTriggerSubmit}
                           placeholder="Ex: 185V Vectra or CNHW12GAFU"
                           required
                         />
@@ -546,10 +565,16 @@ export default function WarrantyFinderPage() {
                         <CalendarDays className="h-5 w-5" strokeWidth={1.8} />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <label className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider mb-1 pl-0.5">
+                        <label
+                          htmlFor="warranty-date-input"
+                          className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider mb-1 pl-0.5"
+                        >
                           Installation Date
                         </label>
                         <TranslucentDatePicker
+                          id="warranty-date-input"
+                          inputRef={dateInputRef}
+                          ariaLabel="Installation Date"
                           value={installationDate}
                           onChange={setInstallationDate}
                           className="w-full"
@@ -566,13 +591,33 @@ export default function WarrantyFinderPage() {
                         <MapPin className="h-5 w-5" strokeWidth={1.8} />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <label className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider mb-1 pl-0.5">
-                          Branch / City
-                        </label>
+                        <div className="flex items-center justify-between gap-1 mb-1 pl-0.5">
+                          <label
+                            htmlFor="warranty-branch-input"
+                            className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider"
+                          >
+                            Branch / City
+                          </label>
+                          <span
+                            className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-300 border border-sky-500/20"
+                            title={
+                              branchSource === "database"
+                                ? "Synced with database warranty branch rules + regional aliases"
+                                : "Standard service branch list + regional aliases"
+                            }
+                          >
+                            {allBranches.length} {branchSource === "database" ? "synced" : "branches"}
+                          </span>
+                        </div>
                         <FuzzyAutocompleteInput
-                          options={BRANCHES}
+                          id="warranty-branch-input"
+                          inputRef={branchInputRef}
+                          ariaLabel="Branch or City"
+                          options={allBranches}
+                          optionBadges={branchBadges}
                           value={branch}
                           onChange={setBranch}
+                          onSubmitShortcut={handleTriggerSubmit}
                           placeholder="Branch..."
                         />
                       </div>
@@ -591,13 +636,20 @@ export default function WarrantyFinderPage() {
                       <Box className="h-5 w-5" strokeWidth={1.8} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <label className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider mb-1 pl-0.5">
+                      <label
+                        htmlFor="warranty-subfamily-input"
+                        className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-sky-200 uppercase tracking-wider mb-1 pl-0.5"
+                      >
                         Product Sub Family
                       </label>
                       <FuzzyAutocompleteInput
+                        id="warranty-subfamily-input"
+                        inputRef={subFamilyInputRef}
+                        ariaLabel="Product Sub Family"
                         options={dbSubFamilies}
                         value={subFamily}
                         onChange={setSubFamily}
+                        onSubmitShortcut={handleTriggerSubmit}
                         placeholder="Ex: F1201, F1210..."
                         required
                       />
@@ -621,6 +673,22 @@ export default function WarrantyFinderPage() {
               <span className="w-px h-4 bg-white/40 inline-block" />
               <span className="text-sm font-bold tracking-wide">Search</span>
             </button>
+          </div>
+
+          {/* Keyboard Navigation Helper Strip */}
+          <div className="mt-2.5 px-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground font-medium">
+            <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-bold">
+              <Keyboard className="h-3.5 w-3.5" />
+              Keyboard Nav:
+            </span>
+            <span><kbd className="px-1.5 py-0.5 rounded bg-muted/70 border border-border/70 font-mono text-[10px]">/</kbd> Focus Search</span>
+            {activeTab === "model" && (
+              <span><kbd className="px-1.5 py-0.5 rounded bg-muted/70 border border-border/70 font-mono text-[10px]">Alt+1/2/3</kbd> Model / Date / Branch</span>
+            )}
+            <span><kbd className="px-1.5 py-0.5 rounded bg-muted/70 border border-border/70 font-mono text-[10px]">↑↓</kbd> Navigate Options &amp; Results</span>
+            <span><kbd className="px-1.5 py-0.5 rounded bg-muted/70 border border-border/70 font-mono text-[10px]">Ctrl+↵</kbd> Search</span>
+            <span><kbd className="px-1.5 py-0.5 rounded bg-muted/70 border border-border/70 font-mono text-[10px]">Alt+V</kbd> Cards / Table</span>
+            <span><kbd className="px-1.5 py-0.5 rounded bg-muted/70 border border-border/70 font-mono text-[10px]">↵ / C</kbd> Copy Focused Term</span>
           </div>
         </motion.form>
         {/* Results Section */}{" "}
@@ -730,12 +798,21 @@ export default function WarrantyFinderPage() {
               {/* View 1: Compact Cards */}
               {resultsView === 'compact' ? (
                 <motion.div key="warranty-compact-view" {...PANEL_SWAP_MOTION} className="space-y-3">
-                  {searchResult.map((result, idx) => (
+                  {searchResult.map((result, idx) => {
+                    const branchSummary = formatWarrantyBranchSummary(result.branchOperator, result.branches);
+                    return (
                     <motion.div
                       initial={{ opacity: 0, y: 12 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.25, ease: EASE_120HZ, delay: Math.min(idx * 0.035, 0.2) }}
                       key={idx}
+                      ref={(el) => {
+                        resultItemRefs.current[idx] = el;
+                      }}
+                      tabIndex={0}
+                      onKeyDown={handleResultKeyDown(idx, result.termName, searchResult.length)}
+                      aria-label={`Warranty match ${idx + 1}: ${result.termName}. Press Enter or C to copy.`}
+                      className="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     >
                       <GlassSpotlightCard
                         spotlightColor="rgba(56, 189, 248, 0.16)"
@@ -825,12 +902,12 @@ export default function WarrantyFinderPage() {
                             </div>
 
                             {/* Branch */}
-                            <div className="flex items-center gap-2 min-w-0 px-1">
+                            <div className="flex items-center gap-2 min-w-0 px-1" title={branchSummary.fullTitle}>
                               <Building2 className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0 stroke-[2]" />
                               <div className="min-w-0">
                                 <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">BRANCH</p>
                                 <p className="text-xs sm:text-sm font-bold text-foreground truncate">
-                                  {result.branchOperator ? `${result.branchOperator} ${result.branches ? "Specific" : ""}` : "All Branches"}
+                                  {branchSummary.label}
                                 </p>
                               </div>
                             </div>
@@ -877,7 +954,8 @@ export default function WarrantyFinderPage() {
                       </div>
                       </GlassSpotlightCard>
                     </motion.div>
-                  ))}
+                    );
+                  })}
                 </motion.div>
               ) : (
                 /* View 2: High-Density Table */
@@ -896,8 +974,18 @@ export default function WarrantyFinderPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/40">
-                      {searchResult.map((result, idx) => (
-                        <tr key={idx} className="hover:bg-sky-500/5 transition-colors">
+                      {searchResult.map((result, idx) => {
+                        const branchSummary = formatWarrantyBranchSummary(result.branchOperator, result.branches);
+                        return (
+                        <tr
+                          key={idx}
+                          ref={(el) => {
+                            resultItemRefs.current[idx] = el;
+                          }}
+                          tabIndex={0}
+                          onKeyDown={handleResultKeyDown(idx, result.termName, searchResult.length)}
+                          className="hover:bg-sky-500/5 focus-visible:bg-sky-500/10 focus-visible:outline-none transition-colors cursor-pointer"
+                        >
                           <td className="py-2.5 px-4 font-bold text-foreground">
                             <div className="flex items-center gap-2">
                               <Shield className="w-3.5 h-3.5 text-sky-500 shrink-0" />
@@ -913,8 +1001,8 @@ export default function WarrantyFinderPage() {
                           <td className="py-2.5 px-4 text-muted-foreground whitespace-nowrap">
                             {result.installationTo ? new Date(result.installationTo).toLocaleDateString("en-GB") : "Anytime"}
                           </td>
-                          <td className="py-2.5 px-4 text-muted-foreground whitespace-nowrap">
-                            {result.branchOperator ? `${result.branchOperator} ${result.branches ? "Specific" : ""}` : "All Branches"}
+                          <td className="py-2.5 px-4 text-muted-foreground whitespace-nowrap" title={branchSummary.fullTitle}>
+                            {branchSummary.label}
                           </td>
                           <td className="py-2.5 px-4 text-center whitespace-nowrap">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
@@ -926,7 +1014,8 @@ export default function WarrantyFinderPage() {
                             <CopyTermButton text={result.termName} />
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </motion.div>

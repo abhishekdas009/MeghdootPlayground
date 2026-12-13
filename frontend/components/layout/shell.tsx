@@ -9,6 +9,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { VerticalUserRail } from "@/components/layout/vertical-user-rail";
 import { AnimatedBackground } from "@/components/shared/animated-background";
 import { useUIStore } from "@/store/ui-store";
+import { ACCENT_COLORS, useThemeStore } from "@/lib/theme-store";
 import { measureDisplayRefreshRate } from "@/lib/refresh-rate";
 import { EASE_120HZ } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,10 @@ const WallpaperModal = dynamic(
 );
 const UserIdentityModal = dynamic(
   () => import("@/components/layout/user-identity-modal").then((m) => m.UserIdentityModal),
+  { ssr: false }
+);
+const ErgonomicsModal = dynamic(
+  () => import("@/components/layout/ergonomics-modal").then((m) => m.ErgonomicsModal),
   { ssr: false }
 );
 
@@ -101,6 +106,14 @@ function useGlobalTilt() {
     };
 
     const handleMouseMove = (e: MouseEvent) => {
+      if (document.documentElement.getAttribute("data-motion") === "reduced") {
+        if (currentCard) {
+          resetCard(currentCard);
+          currentCard = null;
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const card = target?.closest(".page-hero") as HTMLElement | null;
 
@@ -170,12 +183,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const dockOpen = useUIStore((s) => s.dockOpen);
   const shortcutsModalOpen = useUIStore((s) => s.shortcutsModalOpen);
   const wallpaperModalOpen = useUIStore((s) => s.wallpaperModalOpen);
+  const ergonomicsModalOpen = useUIStore((s) => s.ergonomicsModalOpen);
+  const ergonomics = useUIStore((s) => s.ergonomics);
   const userModalOpen = useUIStore((s) => s.userModalOpen);
   const hydrateUserIdentity = useUIStore((s) => s.hydrateUserIdentity);
+  const hydrateVisualErgonomics = useUIStore((s) => s.hydrateVisualErgonomics);
+  const accentColor = useThemeStore((s) => s.accentColor);
 
   const [mountDock, setMountDock] = React.useState(false);
   const [mountShortcuts, setMountShortcuts] = React.useState(false);
   const [mountWallpaper, setMountWallpaper] = React.useState(false);
+  const [mountErgonomics, setMountErgonomics] = React.useState(false);
   const [mountUserModal, setMountUserModal] = React.useState(false);
 
   React.useEffect(() => {
@@ -191,6 +209,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [wallpaperModalOpen]);
 
   React.useEffect(() => {
+    if (ergonomicsModalOpen) setMountErgonomics(true);
+  }, [ergonomicsModalOpen]);
+
+  React.useEffect(() => {
     if (userModalOpen) setMountUserModal(true);
   }, [userModalOpen]);
 
@@ -200,7 +222,33 @@ export function Shell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     measureDisplayRefreshRate();
     hydrateUserIdentity();
-  }, [hydrateUserIdentity]);
+    hydrateVisualErgonomics();
+  }, [hydrateUserIdentity, hydrateVisualErgonomics]);
+
+  // Apply persisted accent color across light and dark modes
+  React.useEffect(() => {
+    const color = ACCENT_COLORS[accentColor];
+    if (!color) return;
+    let styleEl = document.getElementById("theme-customizer-style");
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = "theme-customizer-style";
+      document.head.appendChild(styleEl);
+    }
+    styleEl.innerHTML = `
+      :root {
+        --color-primary: ${color.light} !important;
+        --color-primary-foreground: 255 255 255 !important;
+      }
+      .dark {
+        --color-primary: ${color.dark} !important;
+        --color-primary-foreground: 255 255 255 !important;
+      }
+      .sidebar-nav-link--active {
+        color: ${color.hex} !important;
+      }
+    `;
+  }, [accentColor]);
 
   return (
     <div className="app-shell relative min-h-screen overflow-x-hidden bg-background text-foreground transition-colors duration-200">
@@ -241,14 +289,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
           initial={{ opacity: 0.92, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.14, ease: EASE_120HZ }}
-          className="mx-auto min-h-[calc(100dvh-var(--app-header-height))] w-full max-w-[1920px] px-3 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-5 lg:px-6 lg:py-6 2xl:px-8"
+          className="ergo-main-inner mx-auto min-h-[calc(100dvh-var(--app-header-height))] w-full max-w-[1920px] px-3 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-5 lg:px-6 lg:py-6 2xl:px-8"
         >
           {children}
         </motion.div>
       </main>
+      {ergonomics.warmEyeCare > 0 && (
+        <div
+          aria-hidden="true"
+          className="ergo-warm-veil pointer-events-none fixed inset-0 z-[45]"
+        />
+      )}
       {mountDock && <MultiTaskingDock />}
       {mountShortcuts && <KeyboardShortcutsModal />}
       {mountWallpaper && <WallpaperModal />}
+      {mountErgonomics && <ErgonomicsModal />}
       {mountUserModal && <UserIdentityModal />}
     </div>
   );

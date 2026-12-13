@@ -37,6 +37,9 @@ function renderEmailHeader(greetingText = "Dear Team,") {
  * Render an ASCII / Unicode rectangle box for plain text emails and notifications.
  * Auto-wraps subtitle and fits comma-separated tickets in an aligned box.
  */
+function normalizeBoxTickets(items) {
+    return items.map((it) => it.replace(/^\s*[•\-\*]\s*/, "").trim()).filter(Boolean);
+}
 function renderAsciiBox(title, subtitle, items = [], targetWidth = 72, includeHighVolumeNotice = true) {
     const contentLines = [];
     if (title)
@@ -61,9 +64,7 @@ function renderAsciiBox(title, subtitle, items = [], targetWidth = 72, includeHi
             contentLines.push(currentLine);
     }
     // Strip bullets and format tickets as comma-separated inside the rectangle
-    const cleanItems = items
-        .map((it) => it.replace(/^\s*[•\-\*]\s*/, "").trim())
-        .filter(Boolean);
+    const cleanItems = normalizeBoxTickets(items);
     if (cleanItems.length > 0) {
         if (title || subtitle) {
             contentLines.push("");
@@ -105,21 +106,20 @@ function renderAsciiBox(title, subtitle, items = [], targetWidth = 72, includeHi
  * comma-separated ticket numbers (prevents repetitive multi-row tables).
  */
 function renderMailTicketBoxHtml(tickets, options = {}) {
-    const cleanTickets = tickets
-        .map((t) => t.replace(/^\s*[•\-\*]\s*/, "").trim())
-        .filter(Boolean);
+    const cleanTickets = normalizeBoxTickets(tickets);
     if (cleanTickets.length === 0)
         return "";
     const { maxWidth = 650, padding = "8px 12px", fontSize = "12px" } = options;
     return `<table style="border-collapse: collapse; width: 100%; max-width: ${maxWidth}px; margin: 4px 0 8px 0; border: 1px solid #cbd5e1;"><tbody><tr><td style="padding: ${padding}; border: 1px solid #cbd5e1; font-family: Consolas, monospace; font-size: ${fontSize}; line-height: 1.55; color: inherit; word-break: break-word;">${escapeMailHtml(cleanTickets.join(", "))}</td></tr></tbody></table>`;
 }
 function renderMailTicketBoxText(tickets, targetWidth = 70) {
-    const cleanTickets = tickets
-        .map((t) => t.replace(/^\s*[•\-\*]\s*/, "").trim())
-        .filter(Boolean);
+    const cleanTickets = normalizeBoxTickets(tickets);
     if (cleanTickets.length === 0)
         return "";
     return renderAsciiBox("", undefined, cleanTickets, targetWidth, false);
+}
+function renderPostTicketBoxHtml(joinedTickets, marginTop = "4px") {
+    return `<p style="margin: ${marginTop} 0 8px 0; padding: 8px 12px; border: 1px solid #cbd5e1; font-family: Consolas, monospace; font-size: 12px; line-height: 1.55; word-break: break-word;">${escapeMailHtml(joinedTickets)}</p>`;
 }
 function escapeMailHtml(value) {
     return value
@@ -141,7 +141,7 @@ function renderMailDataTable(items, columns, options = {}) {
         ? [{ header: "#", align: "left", value: (_item, idx) => String(idx + 1) }, ...columns]
         : columns;
     const headerCells = allColumns
-        .map((col) => `<th style="padding: ${cellPadding}; border: 1px solid #cbd5e1;${col.align ? ` text-align: ${col.align};` : ""}">${escapeMailHtml(col.header)}</th>`)
+        .map((col) => `<th style="padding: ${cellPadding}; border: 1px solid #cbd5e1; color: #0f172a;${col.align ? ` text-align: ${col.align};` : ""}">${escapeMailHtml(col.header)}</th>`)
         .join("");
     const bodyRows = items
         .map((item, idx) => {
@@ -204,8 +204,8 @@ function renderSummaryCountTables(rows, totalRow) {
     const mailHtmlTable = `<table style="border-collapse: collapse; width: 100%; max-width: 650px; font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; border: 1px solid #cbd5e1;">
     <thead>
       <tr style="background-color: #f1f5f9; color: #0f172a; text-align: left;">
-        <th style="padding: 6px 12px; border: 1px solid #cbd5e1;">Ticket Category / Status</th>
-        <th style="padding: 6px 12px; border: 1px solid #cbd5e1; text-align: right;">Ticket Count</th>
+        <th style="padding: 6px 12px; border: 1px solid #cbd5e1; color: #0f172a;">Ticket Category / Status</th>
+        <th style="padding: 6px 12px; border: 1px solid #cbd5e1; color: #0f172a; text-align: right;">Ticket Count</th>
       </tr>
     </thead>
     <tbody>
@@ -219,22 +219,25 @@ function buildTicketListSection(options) {
     const normalizedRows = (rows
         ? rows
         : tickets.map((t) => ({ ticket: t, status: statusValue || "" }))).filter((r) => Boolean(r.ticket));
-    const statusGroups = [];
-    const groupIndexMap = new Map();
+    const groupMap = new Map();
     for (const row of normalizedRows) {
         const statusKey = (row.status || "").trim();
-        const existingIdx = groupIndexMap.get(statusKey);
-        if (existingIdx !== undefined) {
-            statusGroups[existingIdx].tickets.push(row.ticket);
+        const list = groupMap.get(statusKey);
+        if (list) {
+            list.push(row.ticket);
         }
         else {
-            groupIndexMap.set(statusKey, statusGroups.length);
-            statusGroups.push({ status: statusKey, tickets: [row.ticket] });
+            groupMap.set(statusKey, [row.ticket]);
         }
     }
+    const statusGroups = Array.from(groupMap, ([status, groupTickets]) => ({
+        status,
+        tickets: groupTickets,
+    }));
     // Smart handling: whenever all tickets share one status OR any status repeats across rows,
     // consolidate comma-separated tickets into rectangular box(es) with points above instead of repeating rows.
     const useBoxFormat = statusGroups.length <= 1 || statusGroups.length < normalizedRows.length;
+    const onlyGroup = statusGroups.length === 1 ? statusGroups[0] : undefined;
     if (useBoxFormat && normalizedRows.length > 0) {
         const mailTextParts = [];
         const mailHtmlParts = [];
@@ -248,7 +251,7 @@ function buildTicketListSection(options) {
         }
         if (bulletPoints && bulletPoints.length > 0) {
             mailTextParts.push(bulletPoints.map((p) => `• ${p}`).join("\n"));
-            mailHtmlParts.push(`<ul style="margin: 2px 0 6px 20px; padding: 0; font-size: 12px; color: inherit;">${bulletPoints
+            mailHtmlParts.push(`<ul style="list-style-type: disc; margin: 2px 0 6px 20px; padding: 0; font-size: 12px; color: inherit;">${bulletPoints
                 .map((p) => `<li style="margin: 1px 0;">${escapeMailHtml(p)}</li>`)
                 .join("")}</ul>`);
             postTextParts.push(bulletPoints.map((p) => `• ${p}`).join("\n"));
@@ -262,8 +265,7 @@ function buildTicketListSection(options) {
             postTextParts.push(boxIntro);
             postHtmlParts.push(`<p style="margin: 2px 0 6px 0;">${escapeMailHtml(boxIntro)}</p>`);
         }
-        if (statusGroups.length === 1) {
-            const onlyGroup = statusGroups[0];
+        if (onlyGroup) {
             if ((!bulletPoints || bulletPoints.length === 0) && onlyGroup.status) {
                 const pointText = `• ${statusHeader}: ${onlyGroup.status}`;
                 mailTextParts.push(pointText);
@@ -275,7 +277,7 @@ function buildTicketListSection(options) {
             mailTextParts.push(renderMailTicketBoxText(onlyGroup.tickets));
             mailHtmlParts.push(renderMailTicketBoxHtml(onlyGroup.tickets));
             postTextParts.push(joinedTickets);
-            postHtmlParts.push(`<p style="margin: 4px 0 8px 0; padding: 8px 12px; border: 1px solid #cbd5e1; font-family: Consolas, monospace; font-size: 12px; line-height: 1.55; word-break: break-word;">${escapeMailHtml(joinedTickets)}</p>`);
+            postHtmlParts.push(renderPostTicketBoxHtml(joinedTickets, "4px"));
         }
         else {
             statusGroups.forEach((group, groupIdx) => {
@@ -286,7 +288,7 @@ function buildTicketListSection(options) {
                 mailTextParts.push(`${groupHeading}\n${renderMailTicketBoxText(group.tickets)}`);
                 mailHtmlParts.push(`<p style="margin: ${topMargin} 0 4px 0; font-size: 12px; color: inherit;">• <strong>${escapeMailHtml(statusHeader)}:</strong> ${escapeMailHtml(label)} (Total: ${group.tickets.length})</p>${renderMailTicketBoxHtml(group.tickets)}`);
                 postTextParts.push(`${groupHeading}\n${joinedTickets}`);
-                postHtmlParts.push(`<p style="margin: ${topMargin} 0 4px 0;">• <strong>${escapeMailHtml(statusHeader)}:</strong> ${escapeMailHtml(label)} (Total: ${group.tickets.length})</p><p style="margin: 0 0 8px 0; padding: 8px 12px; border: 1px solid #cbd5e1; font-family: Consolas, monospace; font-size: 12px; line-height: 1.55; word-break: break-word;">${escapeMailHtml(joinedTickets)}</p>`);
+                postHtmlParts.push(`<p style="margin: ${topMargin} 0 4px 0;">• <strong>${escapeMailHtml(statusHeader)}:</strong> ${escapeMailHtml(label)} (Total: ${group.tickets.length})</p>${renderPostTicketBoxHtml(joinedTickets, "0")}`);
             });
         }
         return {
@@ -543,9 +545,7 @@ function buildStandardExceptionSections(options) {
  * Retained for backwards compatibility with any caller passing title/subtitle/items.
  */
 function renderHtmlBox(title, subtitle, items = [], _borderColor, _bgColor, _titleColor, _itemColor) {
-    const cleanItems = items
-        .map((it) => it.replace(/^\s*[•\-\*]\s*/, "").trim())
-        .filter(Boolean);
+    const cleanItems = normalizeBoxTickets(items);
     if (cleanItems.length === 0)
         return "";
     const htmlBox = renderMailTicketBoxHtml(cleanItems);
@@ -595,7 +595,7 @@ function buildExcludedAuditSegment(rows, heading) {
     };
 }
 function assembleCancellationOutputs(options) {
-    const { mailIntroText, mailIntroHtml, postIntroText, postIntroHtml, summaryRows, totalRow, postSummaryRows, exceptionSections = [], extraText = "", extraHtml = "", } = options;
+    const { mailIntroText, mailIntroHtml, postIntroText, postIntroHtml, summaryRows, totalRow, postSummaryRows, exceptionSections = [], extraText = "", extraHtml = "", summaryTitle = "1. PMS Ticket Cancellation Summary", postBannerTitle = "PMS TICKET CANCELLATION – EXECUTION SUMMARY", } = options;
     const { mailTextTable, mailHtmlTable } = renderSummaryCountTables(summaryRows, totalRow);
     const exceptions = buildExceptionsBlock(exceptionSections, 2);
     const postTextSummary = [
@@ -606,16 +606,27 @@ function assembleCancellationOutputs(options) {
         ...postSummaryRows.map((r) => `• ${escapeMailHtml(r.label)}: <strong>${r.count}</strong>`),
         `• ${escapeMailHtml(totalRow.label)}: <strong>${totalRow.count}</strong>`,
     ].join("<br/>");
-    const mailText = `Dear Team,\n\n${mailIntroText}\n\n1. PMS Ticket Cancellation Summary\n\n${mailTextTable}${exceptions.exceptionsMailText}${extraText}`;
+    const mailText = `Dear Team,\n\n${mailIntroText}\n\n${summaryTitle}\n\n${mailTextTable}${exceptions.exceptionsMailText}${extraText}`;
     const mailHtml = `<div style="font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; line-height: 1.35; color: inherit;">
   ${renderEmailHeader("Dear Team,")}
   <p style="margin: 0 0 10px 0;">${mailIntroHtml}</p>
-  <p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">1. PMS Ticket Cancellation Summary</p>
+  <p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">${escapeMailHtml(summaryTitle)}</p>
   ${mailHtmlTable}${exceptions.exceptionsMailHtml}${extraHtml}
 </div>`;
-    const postText = `📢 PMS TICKET CANCELLATION – EXECUTION SUMMARY\n\n${postIntroText}\n\n━━━━━━━━━━━━━━━━━━━━\n1. PMS TICKET CANCELLATION SUMMARY\n\n${postTextSummary}${exceptions.exceptionsPostText}${extraText}`;
-    const postHtml = `<p>📢 <strong>PMS TICKET CANCELLATION – EXECUTION SUMMARY</strong></p><p>${postIntroHtml}</p><p>━━━━━━━━━━━━━━━━━━━━</p><p><strong>1. PMS TICKET CANCELLATION SUMMARY</strong></p><p>${postHtmlSummary}</p>${exceptions.exceptionsPostHtml}${extraHtml}`;
+    const postSummaryTitle = summaryTitle.toUpperCase();
+    const postText = `📢 ${postBannerTitle}\n\n${postIntroText}\n\n━━━━━━━━━━━━━━━━━━━━\n${postSummaryTitle}\n\n${postTextSummary}${exceptions.exceptionsPostText}${extraText}`;
+    const postHtml = `<p>📢 <strong>${escapeMailHtml(postBannerTitle)}</strong></p><p>${postIntroHtml}</p><p>━━━━━━━━━━━━━━━━━━━━</p><p><strong>${escapeMailHtml(postSummaryTitle)}</strong></p><p>${postHtmlSummary}</p>${exceptions.exceptionsPostHtml}${extraHtml}`;
     return { mailText, mailHtml, postText, postHtml };
+}
+function buildCcoCopyMetadata(totalCount) {
+    return {
+        mailIntroText: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: ${totalCount} tickets).`,
+        mailIntroHtml: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${totalCount} tickets</strong>).`,
+        postIntroText: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: ${totalCount} tickets).`,
+        postIntroHtml: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${totalCount} tickets</strong>).`,
+        summaryTitle: "1. NON PMS Ticket Cancellation Summary",
+        postBannerTitle: "NON PMS TICKET CANCELLATION – EXECUTION SUMMARY",
+    };
 }
 exports.UCPG_DEPARTMENT_CODES = ["52", "43", "58"];
 /**
@@ -1526,7 +1537,7 @@ function processAlgo2NamoClassification(input, fallbackTickets = []) {
             : "";
         nonNamoMailSegmentHtml = `${nonNamoTicketIds.length > 0 ? `<p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">NON-NAMO PMS Cancellation – Approval Requirement</p>
   <p style="margin: 0 0 6px 0;">Cancellation of NON-NAMO PMS tickets requires the following mandatory approval:</p>
-  <ul style="margin: 0 0 8px 20px; padding: 0;">
+  <ul style="list-style-type: disc; margin: 0 0 8px 20px; padding: 0;">
     <li>RM Approval</li>
   </ul>
   <p style="margin: 0 0 6px 0;">The <strong>${nonNamoTicketIds.length} NON-NAMO PMS tickets</strong> will remain pending until the required approval is obtained:</p>
@@ -2657,10 +2668,7 @@ function processAlgo1CcoStep3Classification(input, fallbackTickets = []) {
                 completedTickets: completedTickets.map((t) => t.ticket),
             });
             const assembled = assembleCancellationOutputs({
-                mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: ${total} tickets).`,
-                mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${total} tickets</strong>).`,
-                postIntroText: `Cancellation has been processed for CCO tickets (Total: ${total} tickets).`,
-                postIntroHtml: `Cancellation has been processed for CCO tickets (Total: <strong>${total} tickets</strong>).`,
+                ...buildCcoCopyMetadata(total),
                 summaryRows,
                 totalRow: { label: "Total Tickets Processed", count: total },
                 postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
@@ -3642,10 +3650,7 @@ function buildCancellationStep5Output(options) {
             completedTickets: ccoCompleted.map((t) => t.ticket),
         });
         return assembleCancellationOutputs({
-            mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: ${totalCco} tickets).`,
-            mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${totalCco} tickets</strong>).`,
-            postIntroText: `Cancellation has been processed for CCO tickets (Total: ${totalCco} tickets).`,
-            postIntroHtml: `Cancellation has been processed for CCO tickets (Total: <strong>${totalCco} tickets</strong>).`,
+            ...buildCcoCopyMetadata(totalCco),
             summaryRows,
             totalRow: { label: "Total Tickets Processed", count: totalCco },
             postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
@@ -3677,11 +3682,16 @@ function buildCancellationStep5Output(options) {
         failedTickets: otherFailedTickets,
         failedModeLabel: cancellationType === "CCO" ? "CCO" : "",
     });
+    const isCcoFallback = cancellationType === "CCO";
     return assembleCancellationOutputs({
-        mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for a total of ${totalTickets} tickets.`,
-        mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for a total of <strong>${totalTickets} tickets</strong>.`,
-        postIntroText: `Cancellation has been processed for a total of ${totalTickets} tickets.`,
-        postIntroHtml: `Cancellation has been processed for a total of <strong>${totalTickets} tickets</strong>.`,
+        ...(isCcoFallback
+            ? buildCcoCopyMetadata(totalTickets)
+            : {
+                mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for a total of ${totalTickets} tickets.`,
+                mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for a total of <strong>${totalTickets} tickets</strong>.`,
+                postIntroText: `Cancellation has been processed for a total of ${totalTickets} tickets.`,
+                postIntroHtml: `Cancellation has been processed for a total of <strong>${totalTickets} tickets</strong>.`,
+            }),
         summaryRows: fallbackSummaryRows,
         totalRow: { label: "Total Tickets Processed", count: totalTickets },
         postSummaryRows: fallbackSummaryRows.map((r) => ({ label: r.label, count: r.count })),

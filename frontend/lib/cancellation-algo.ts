@@ -816,6 +816,8 @@ function assembleCancellationOutputs(options: {
   exceptionSections?: MailSectionItem[];
   extraText?: string;
   extraHtml?: string;
+  summaryTitle?: string;
+  postBannerTitle?: string;
 }): { mailText: string; mailHtml: string; postText: string; postHtml: string } {
   const {
     mailIntroText,
@@ -828,6 +830,8 @@ function assembleCancellationOutputs(options: {
     exceptionSections = [],
     extraText = "",
     extraHtml = "",
+    summaryTitle = "1. PMS Ticket Cancellation Summary",
+    postBannerTitle = "PMS TICKET CANCELLATION – EXECUTION SUMMARY",
   } = options;
 
   const { mailTextTable, mailHtmlTable } = renderSummaryCountTables(summaryRows, totalRow);
@@ -842,20 +846,33 @@ function assembleCancellationOutputs(options: {
     `• ${escapeMailHtml(totalRow.label)}: <strong>${totalRow.count}</strong>`,
   ].join("<br/>");
 
-  const mailText = `Dear Team,\n\n${mailIntroText}\n\n1. PMS Ticket Cancellation Summary\n\n${mailTextTable}${exceptions.exceptionsMailText}${extraText}`;
+  const mailText = `Dear Team,\n\n${mailIntroText}\n\n${summaryTitle}\n\n${mailTextTable}${exceptions.exceptionsMailText}${extraText}`;
 
   const mailHtml = `<div style="font-family: 'Aptos', Calibri, Arial, sans-serif; font-size: 12pt; line-height: 1.35; color: inherit;">
   ${renderEmailHeader("Dear Team,")}
   <p style="margin: 0 0 10px 0;">${mailIntroHtml}</p>
-  <p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">1. PMS Ticket Cancellation Summary</p>
+  <p style="font-weight: bold; font-size: 12pt; margin: 16px 0 6px 0;">${escapeMailHtml(summaryTitle)}</p>
   ${mailHtmlTable}${exceptions.exceptionsMailHtml}${extraHtml}
 </div>`;
 
-  const postText = `📢 PMS TICKET CANCELLATION – EXECUTION SUMMARY\n\n${postIntroText}\n\n━━━━━━━━━━━━━━━━━━━━\n1. PMS TICKET CANCELLATION SUMMARY\n\n${postTextSummary}${exceptions.exceptionsPostText}${extraText}`;
+  const postSummaryTitle = summaryTitle.toUpperCase();
 
-  const postHtml = `<p>📢 <strong>PMS TICKET CANCELLATION – EXECUTION SUMMARY</strong></p><p>${postIntroHtml}</p><p>━━━━━━━━━━━━━━━━━━━━</p><p><strong>1. PMS TICKET CANCELLATION SUMMARY</strong></p><p>${postHtmlSummary}</p>${exceptions.exceptionsPostHtml}${extraHtml}`;
+  const postText = `📢 ${postBannerTitle}\n\n${postIntroText}\n\n━━━━━━━━━━━━━━━━━━━━\n${postSummaryTitle}\n\n${postTextSummary}${exceptions.exceptionsPostText}${extraText}`;
+
+  const postHtml = `<p>📢 <strong>${escapeMailHtml(postBannerTitle)}</strong></p><p>${postIntroHtml}</p><p>━━━━━━━━━━━━━━━━━━━━</p><p><strong>${escapeMailHtml(postSummaryTitle)}</strong></p><p>${postHtmlSummary}</p>${exceptions.exceptionsPostHtml}${extraHtml}`;
 
   return { mailText, mailHtml, postText, postHtml };
+}
+
+function buildCcoCopyMetadata(totalCount: number) {
+  return {
+    mailIntroText: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: ${totalCount} tickets).`,
+    mailIntroHtml: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${totalCount} tickets</strong>).`,
+    postIntroText: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: ${totalCount} tickets).`,
+    postIntroHtml: `This is to inform you that the NON PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${totalCount} tickets</strong>).`,
+    summaryTitle: "1. NON PMS Ticket Cancellation Summary",
+    postBannerTitle: "NON PMS TICKET CANCELLATION – EXECUTION SUMMARY",
+  };
 }
 
 /**
@@ -3255,10 +3272,7 @@ export function processAlgo1CcoStep3Classification(
       });
 
       const assembled = assembleCancellationOutputs({
-        mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: ${total} tickets).`,
-        mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${total} tickets</strong>).`,
-        postIntroText: `Cancellation has been processed for CCO tickets (Total: ${total} tickets).`,
-        postIntroHtml: `Cancellation has been processed for CCO tickets (Total: <strong>${total} tickets</strong>).`,
+        ...buildCcoCopyMetadata(total),
         summaryRows,
         totalRow: { label: "Total Tickets Processed", count: total },
         postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
@@ -4458,10 +4472,7 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     });
 
     return assembleCancellationOutputs({
-      mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: ${totalCco} tickets).`,
-      mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for CCO tickets (Total: <strong>${totalCco} tickets</strong>).`,
-      postIntroText: `Cancellation has been processed for CCO tickets (Total: ${totalCco} tickets).`,
-      postIntroHtml: `Cancellation has been processed for CCO tickets (Total: <strong>${totalCco} tickets</strong>).`,
+      ...buildCcoCopyMetadata(totalCco),
       summaryRows,
       totalRow: { label: "Total Tickets Processed", count: totalCco },
       postSummaryRows: summaryRows.map((r) => ({ label: r.label, count: r.count })),
@@ -4493,11 +4504,17 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     failedModeLabel: cancellationType === "CCO" ? "CCO" : "",
   });
 
+  const isCcoFallback = cancellationType === "CCO";
+
   return assembleCancellationOutputs({
-    mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for a total of ${totalTickets} tickets.`,
-    mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for a total of <strong>${totalTickets} tickets</strong>.`,
-    postIntroText: `Cancellation has been processed for a total of ${totalTickets} tickets.`,
-    postIntroHtml: `Cancellation has been processed for a total of <strong>${totalTickets} tickets</strong>.`,
+    ...(isCcoFallback
+      ? buildCcoCopyMetadata(totalTickets)
+      : {
+          mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for a total of ${totalTickets} tickets.`,
+          mailIntroHtml: `This is to inform you that the PMS ticket cancellation process has been executed for a total of <strong>${totalTickets} tickets</strong>.`,
+          postIntroText: `Cancellation has been processed for a total of ${totalTickets} tickets.`,
+          postIntroHtml: `Cancellation has been processed for a total of <strong>${totalTickets} tickets</strong>.`,
+        }),
     summaryRows: fallbackSummaryRows,
     totalRow: { label: "Total Tickets Processed", count: totalTickets },
     postSummaryRows: fallbackSummaryRows.map((r) => ({ label: r.label, count: r.count })),

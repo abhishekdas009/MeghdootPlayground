@@ -26,9 +26,11 @@ import {
   Layers,
   Palette,
   Keyboard,
+  SlidersHorizontal,
 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useDashboardStore, type ActivityEntry } from "@/lib/dashboard-store";
+import { countCustomizedErgonomics } from "@/lib/visual-ergonomics";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { useUIStore } from "@/store/ui-store";
@@ -90,7 +92,14 @@ export function Header() {
   const setShortcutsModalOpen = useUIStore((s) => s.setShortcutsModalOpen);
   const wallpaperModalOpen = useUIStore((s) => s.wallpaperModalOpen);
   const setWallpaperModalOpen = useUIStore((s) => s.setWallpaperModalOpen);
+  const ergonomics = useUIStore((s) => s.ergonomics);
+  const ergonomicsModalOpen = useUIStore((s) => s.ergonomicsModalOpen);
+  const setErgonomicsModalOpen = useUIStore((s) => s.setErgonomicsModalOpen);
   const activity = useDashboardStore((s) => s.activity);
+  const ergonomicsCustomCount = React.useMemo(
+    () => countCustomizedErgonomics(ergonomics),
+    [ergonomics]
+  );
 
   const formatTime = (ts: string) => {
     const diff = Date.now() - new Date(ts).getTime();
@@ -234,6 +243,9 @@ export function Header() {
       } else if (e.key === "t" && e.altKey) {
         e.preventDefault();
         toggleTheme();
+      } else if (e.key.toLowerCase() === "e" && e.altKey) {
+        e.preventDefault();
+        setErgonomicsModalOpen(!ergonomicsModalOpen);
       } else if (e.key === "?" && !isInput && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         setShortcutsModalOpen(true);
@@ -242,7 +254,7 @@ export function Header() {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [toggleDock, setShortcutsModalOpen, toggleTheme]);
+  }, [toggleDock, setShortcutsModalOpen, toggleTheme, setErgonomicsModalOpen, ergonomicsModalOpen]);
 
   return (
     <header className="desktop-command-bar fixed top-0 left-0 right-0 z-50 h-14 w-full border-b border-border/40 bg-background/70 backdrop-blur-md shadow-[0_1px_0_rgb(255_255_255_/_0.04)] transition-colors duration-150" suppressHydrationWarning>
@@ -390,6 +402,20 @@ export function Header() {
             <span>Search...</span>
           </button>
 
+          {/* Mobile Ergonomics Button */}
+          <button
+            type="button"
+            onClick={() => setErgonomicsModalOpen(true)}
+            className="relative flex md:hidden h-8 w-8 items-center justify-center rounded-full border border-border/70 bg-muted/30 hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-all shadow-xs"
+            aria-label="Open visual ergonomics and density controls"
+            title="Visual Ergonomics & Density (Alt+E)"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+            {ergonomicsCustomCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary" />
+            )}
+          </button>
+
           {/* Mobile Theme Toggle Button */}
           <button
             type="button"
@@ -496,6 +522,34 @@ export function Header() {
                     />
                 </motion.span>
               </button>
+
+            {/* Visual Ergonomics & Density Controls Button */}
+            <button
+              type="button"
+              onClick={() => setErgonomicsModalOpen(true)}
+              className={cn(
+                "relative flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 transition-all duration-200 shadow-xs active:scale-95",
+                ergonomicsModalOpen
+                  ? "bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-600 text-white border-sky-400/50 shadow-blue-500/30 ring-2 ring-sky-400/40"
+                  : "border-border/70 bg-card/60 backdrop-blur-md hover:bg-card hover:border-primary/40 text-muted-foreground hover:text-foreground"
+              )}
+              title="Visual Ergonomics & Density Controls (Alt+E)"
+              aria-label="Open visual ergonomics and density controls"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              {ergonomicsCustomCount > 0 && (
+                <span
+                  className={cn(
+                    "hidden lg:inline-flex items-center rounded-full px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider",
+                    ergonomicsModalOpen
+                      ? "bg-white/20 text-white"
+                      : "bg-primary/15 text-primary"
+                  )}
+                >
+                  {ergonomics.density}
+                </span>
+              )}
+            </button>
 
             {/* Ambient Wallpaper & Background Picker Button */}
             <button

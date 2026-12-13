@@ -1,15 +1,20 @@
 import {
-  SALESFORCE_ID_REGEX,
+  CASE_ID_REGEX,
   CHILD_DETAILS_COMPONENT_ID_HEADERS,
   CHILD_DETAILS_PARENT_ACCOUNT_ID_HEADERS,
-  parseSOQLResultWithHeaders,
-  parseSOQLResult,
-  getRowValue,
-  hasAnyHeader,
-  getSalesforceRecordKey,
+  SALESFORCE_ID_REGEX,
   buildCSVRow,
-  buildTSVRow
-} from './parsers';
+  buildTSVRow,
+  cleanHeader,
+  cleanSalesforceId,
+  cleanValue,
+  getRowValue,
+  getSalesforceRecordKey,
+  hasAnyHeader,
+  parseCSVLine,
+  parseSOQLResultWithHeaders,
+} from "./parsers";
+import { isEntityLockedError } from "./cancellation-algo";
 
 export interface Template {
   id: string;
@@ -17,7 +22,7 @@ export interface Template {
   category: string;
   soql: string;
   favourite: boolean;
-  type?: "normal" | "asset-transfer" | "child-details-to-parent";
+  type?: "normal" | "asset-transfer" | "child-details-to-parent" | "product-record-type-update";
   source?: "default" | "library";
   usageCount?: number;
 }
@@ -55,6 +60,7 @@ export interface CaseAssignmentRow {
   id: string;
   status: "Open";
   category?: string;
+  openedDate?: number;
 }
 
 export interface CaseAssignmentResult {
@@ -104,20 +110,51 @@ export interface QuantityOwnerConfig {
 
 export type CaseAssignMode = "equal" | "owner-wise" | "quantity-wise";
 
+export interface TicketStats {
+  total: number;
+  breakdown: Record<string, number>;
+  unknown: number;
+}
+
+export interface DiscrepancyDiffItem {
+  ticket: string;
+  step1Count: number;
+  isRequested: boolean;
+  isDuplicateInStep1: boolean;
+  salesforceRow?: CancellationExecutionRow;
+  status: "matched" | "missing" | "unexpected";
+  diagnosis: string;
+}
+
+export interface PendingTransferException {
+  componentId: string;
+  newCid: string;
+  status: "Draft" | "AMC";
+  remark: string;
+}
+
 export const CHILD_DETAILS_PARENT_TARGET_RECORD_TYPE_ID = "012Ny0000003SvrIAE";
+export const SOQL_BATCH_SIZE = 400;
+export const CANCELLATION_BATCH_SIZE = 400;
+
 export const CANCELLATION_QUERY_TEMPLATE = `SELECT Id, Ticket_Number_Read_Only__c, Status
 FROM WorkOrder
 WHERE Status != 'Completed' AND Ticket_Number_Read_Only__c IN (
 {{tickets}}
 )`;
-export const CANCELLATION_BATCH_SIZE = 400;
 
 export const defaultTemplates: Template[] = [
   {
     id: "1",
-    name: "TS (Ticket Status)",
+    name: "Update Accepted and None",
     category: "WorkOrder",
-    soql: `SELECT Id, Status, ParentWorkOrderId\nFROM WorkOrder\nWHERE Ticket_Number_Read_Only__c IN (\n{{tickets}}\n)`,
+    soql: `SELECT Id, Status
+FROM WorkOrder
+WHERE Status NOT IN ('Completed','Canceled','Cancellation Requested')
+AND ParentWorkOrderId = null
+AND Ticket_Number_Read_Only__c IN (
+{{tickets}}
+)`,
     favourite: true,
   },
   {
@@ -129,35 +166,17 @@ export const defaultTemplates: Template[] = [
     type: "asset-transfer",
   },
   {
-    id: "13",
-    name: "CANCELLATION TICKETS",
-    category: "WorkOrder",
-    soql: CANCELLATION_QUERY_TEMPLATE,
-    favourite: false,
-  },
-  {
     id: "19",
     name: "Cancellation Requested",
     category: "WorkOrder",
-    soql: `SELECT Id, Ticket_Number_Read_Only__c, Is_Material_Consumed__c, Is_Approval_Sent__c, Account.Group__c, Status
-FROM WorkOrder
-WHERE ParentWorkOrderId = null and Status not in ('Completed','Canceled') AND Ticket_Number_Read_Only__c IN (
-{{tickets}}
-)`,
+    soql: `SELECT Id, Ticket_Number_Read_Only__c, Status\nFROM WorkOrder\nWHERE ParentWorkOrderId = null and Status not in ('Completed','Canceled') AND Ticket_Number_Read_Only__c IN (\n{{tickets}}\n)`,
     favourite: false,
   },
   {
-    id: "14",
-    name: "Case Cancellation",
-    category: "WorkOrder",
-    soql: `SELECT Id, Status, CaseId, Case.Status, Case.Cancellation_Reason__c, Cancellation_Reason__c\nFROM WorkOrder\nWHERE Status != 'Completed' AND Ticket_Number_Read_Only__c IN (\n{{tickets}}\n)`,
-    favourite: false,
-  },
-  {
-    id: "2",
-    name: "SA (Service Appointment)",
-    category: "ServiceAppointment",
-    soql: `SELECT Id, Status\nFROM ServiceAppointment\nWHERE Ticket_Numbers__c IN (\n{{tickets}}\n)`,
+    id: "20",
+    name: "CHILD TO PARENT UPDATED",
+    category: "Asset",
+    soql: "SELECT Id, Component_Id__c, Parent.AccountId, ParentId, RecordTypeId FROM Asset WHERE RecordType.Name = 'Component' and Component_Id__c IN (\n{{tickets}}\n)",
     favourite: false,
   },
   {
@@ -189,13 +208,6 @@ WHERE ParentWorkOrderId = null and Status not in ('Completed','Canceled') AND Ti
     favourite: false,
   },
   {
-    id: "8",
-    name: "TS (Open Tickets Only)",
-    category: "WorkOrder",
-    soql: `SELECT Id, Status\nFROM WorkOrder\nWHERE Ticket_Number_Read_Only__c IN (\n{{tickets}}\n)\nAND Status NOT IN ('Completed','Canceled','Bundled')`,
-    favourite: false,
-  },
-  {
     id: "9",
     name: "Account ID Fetch",
     category: "Account",
@@ -222,14 +234,6 @@ WHERE ParentWorkOrderId = null and Status not in ('Completed','Canceled') AND Ti
     category: "Asset",
     soql: `SELECT Component_Id__c, Id, Account.Customer_ID__c, Record_Type__c, Parent.Id, Parent.Account.Id\nFROM Asset\nWHERE Component_Id__c IN (\n{{tickets}}\n)`,
     favourite: false,
-  },
-  {
-    id: "15",
-    name: "Child Details to Parent",
-    category: "Asset",
-    soql: `SELECT Id,\nComponent_Id__c,\nParent.AccountId,\nParentId,\nRecordTypeId\nFROM Asset\nWHERE Component_Id__c IN (\n{{tickets}}\n)`,
-    favourite: false,
-    type: "child-details-to-parent",
   },
   {
     id: "16",
@@ -265,22 +269,12 @@ export const CATEGORY_MAP: Record<string, { label: string; color: string }> = {
 };
 
 export const EMAIL_TEMPLATE = `Hello,\nYour service ticket status has been updated to Accepted. Kindly check and revert.\n`;
-
 export const POST_TEMPLATE = `@tag_user Your service ticket status has been updated to Accepted. Kindly check and revert.`;
-
-export const SOQL_BATCH_SIZE = 400;
-
-export interface TicketStats {
-  total: number;
-  breakdown: Record<string, number>;
-  unknown: number;
-}
 
 export function createOwnerId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
-
   return `owner-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
@@ -303,7 +297,6 @@ export function getDefaultCaseOwners(): CaseOwner[] {
 export function isValidOwnerRecord(value: unknown): value is CaseOwner {
   if (!value || typeof value !== "object") return false;
   const record = value as CaseOwner;
-
   return Boolean(
     typeof record.id === "string" &&
       typeof record.name === "string" &&
@@ -333,7 +326,6 @@ export async function readApiError(response: Response) {
   } catch {
     // Ignore JSON parsing errors and use a generic message below.
   }
-
   return "Request failed";
 }
 
@@ -345,17 +337,14 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
       ...init?.headers,
     },
   });
-
   if (!response.ok) {
     throw new Error(await readApiError(response));
   }
-
   return response.json() as Promise<T>;
 }
 
 export function getTicketStats(tickets: string[]): TicketStats {
   const stats: TicketStats = { total: tickets.length, breakdown: {}, unknown: 0 };
-
   for (const ticket of tickets) {
     const firstChar = ticket.charAt(0).toUpperCase();
     if (CATEGORY_MAP[firstChar]) {
@@ -364,48 +353,53 @@ export function getTicketStats(tickets: string[]): TicketStats {
       stats.unknown += 1;
     }
   }
-
   return stats;
 }
 
-
-
-
-
-
-
-
+export function cleanTicket(ticket?: string | null): string {
+  if (!ticket || isEntityLockedError(ticket)) return "";
+  return String(ticket)
+    .replace(/['"\s\u00A0\u200B\uFEFF[\]]+/g, "")
+    .toUpperCase();
+}
 
 export function escapeSOQLString(value: string): string {
-  return value.replace(/'/g, "\\'").replace(/"/g, '\\"');
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
 export function formatSOQLValues(values: string[]): string {
-  return values.map((val) => `'${escapeSOQLString(val.trim())}'`).join(",\n");
+  return values.map((value) => "    '" + escapeSOQLString(value) + "'").join(",\n");
 }
 
 export function buildChildDetailsParentSOQL(componentIds: string[]): string {
   if (componentIds.length === 0) return "";
-  return `SELECT Id, Component_Id__c, Parent.AccountId, ParentId, RecordTypeId
-FROM Asset
-WHERE Component_Id__c IN (
-${formatSOQLValues(componentIds)}
-)`;
+  return [
+    "SELECT Id,",
+    "Component_Id__c,",
+    "Parent.AccountId,",
+    "ParentId,",
+    "RecordTypeId",
+    "FROM Asset",
+    "WHERE RecordType.Name = 'Component' and Component_Id__c IN (",
+    formatSOQLValues(componentIds),
+    ")",
+  ].join("\n");
 }
 
-
-
-
-
-
-
 export function transformChildDetailsToParent(
-  sourceSOQLResult: string,
-  requestedComponentIds: string[]
+  componentIds: string[],
+  sourceResult: string
 ): ChildDetailsParentTransformResult {
+  const parsed = parseSOQLResultWithHeaders(sourceResult);
+  const requiredColumns = [
+    { label: "Id", headers: ["id"] },
+    { label: "Component_Id__c", headers: CHILD_DETAILS_COMPONENT_ID_HEADERS },
+    { label: "Parent.AccountId", headers: CHILD_DETAILS_PARENT_ACCOUNT_ID_HEADERS },
+  ];
+
   const result: ChildDetailsParentTransformResult = {
     output: "",
-    sourceRows: 0,
+    sourceRows: parsed.rows.length,
     returnedComponentCount: 0,
     generatedRows: 0,
     skippedRows: 0,
@@ -418,123 +412,109 @@ export function transformChildDetailsToParent(
     invalidParentAccountIdRows: 0,
     conflictingAssetIds: [],
     missingComponentIds: [],
-    missingHeaders: [],
+    missingHeaders: requiredColumns
+      .filter((column) => !hasAnyHeader(parsed.headers, column.headers))
+      .map((column) => column.label),
   };
 
-  if (!sourceSOQLResult.trim() || requestedComponentIds.length === 0) {
-    return result;
-  }
-
-  const { headers, rows } = parseSOQLResultWithHeaders(sourceSOQLResult);
-  result.sourceRows = rows.length;
-
-  if (
-    !hasAnyHeader(headers, CHILD_DETAILS_COMPONENT_ID_HEADERS) ||
-    !hasAnyHeader(headers, ["id"]) ||
-    !hasAnyHeader(headers, CHILD_DETAILS_PARENT_ACCOUNT_ID_HEADERS)
-  ) {
-    result.missingHeaders = headers;
-    return result;
-  }
-
-  const outputRows = [
-    buildCSVRow([
-      "RecordTypeId",
-      "AssetId",
-      "Street",
-      "City",
-      "State",
-      "PostalCode",
-      "Country",
-      "AccountId",
-    ]),
-  ];
+  if (result.missingHeaders.length > 0) return result;
 
   const requestedComponents = new Map<string, string>();
-  for (const cid of requestedComponentIds) {
-    requestedComponents.set(cid.toLowerCase(), cid);
+  for (const componentId of componentIds) {
+    const componentKey = componentId.toLowerCase();
+    if (!requestedComponents.has(componentKey)) {
+      requestedComponents.set(componentKey, componentId);
+    }
   }
 
+  type Candidate = {
+    assetId: string;
+    assetKey: string;
+    parentAccountId: string;
+    accountKey: string;
+  };
+
   const returnedComponentKeys = new Set<string>();
-  const candidateByAsset = new Map<
-    string,
-    { assetId: string; parentAccountId: string; componentId: string }
-  >();
+  const candidatesByComponent = new Map<string, Candidate[]>();
+  const candidateByAsset = new Map<string, Candidate>();
   const conflictingAssetKeys = new Set<string>();
 
-  for (const row of rows) {
-    const rawComponentId = getRowValue(row, CHILD_DETAILS_COMPONENT_ID_HEADERS);
-    const rawAssetId = row.id ?? "";
-    const rawParentAccountId = getRowValue(row, CHILD_DETAILS_PARENT_ACCOUNT_ID_HEADERS);
-
-    if (!rawComponentId) {
+  for (const sourceRow of parsed.rows) {
+    const componentId = getRowValue(sourceRow, CHILD_DETAILS_COMPONENT_ID_HEADERS);
+    if (!componentId) {
       result.missingComponentIdRows += 1;
       continue;
     }
 
-    if (!rawAssetId) {
-      result.missingAssetIdRows += 1;
-      continue;
-    }
-
-    if (!rawParentAccountId) {
-      result.missingParentAccountIdRows += 1;
-      continue;
-    }
-
-    if (!SALESFORCE_ID_REGEX.test(rawAssetId)) {
-      result.invalidAssetIdRows += 1;
-      continue;
-    }
-
-    if (!SALESFORCE_ID_REGEX.test(rawParentAccountId)) {
-      result.invalidParentAccountIdRows += 1;
-      continue;
-    }
-
-    const componentKey = rawComponentId.toLowerCase();
-    const isRequested = requestedComponents.has(componentKey);
-    const resolvedComponentId = isRequested
-      ? requestedComponents.get(componentKey)!
-      : rawComponentId;
-    returnedComponentKeys.add(componentKey);
-
-    if (!isRequested) {
+    const componentKey = componentId.toLowerCase();
+    if (!requestedComponents.has(componentKey)) {
       result.unexpectedComponentRows += 1;
       continue;
     }
 
-    const assetKey = getSalesforceRecordKey(rawAssetId);
-    const candidate = {
-      assetId: rawAssetId,
-      parentAccountId: rawParentAccountId,
-      componentId: resolvedComponentId,
-    };
+    returnedComponentKeys.add(componentKey);
 
-    if (candidateByAsset.has(assetKey)) {
-      const existing = candidateByAsset.get(assetKey)!;
-      if (existing.parentAccountId !== candidate.parentAccountId) {
-        conflictingAssetKeys.add(assetKey);
-      }
-      result.duplicateRows += 1;
+    const assetId = getRowValue(sourceRow, ["id"]);
+    if (!assetId) {
+      result.missingAssetIdRows += 1;
+      continue;
+    }
+    if (!SALESFORCE_ID_REGEX.test(assetId)) {
+      result.invalidAssetIdRows += 1;
       continue;
     }
 
+    const parentAccountId = getRowValue(sourceRow, CHILD_DETAILS_PARENT_ACCOUNT_ID_HEADERS);
+    if (!parentAccountId) {
+      result.missingParentAccountIdRows += 1;
+      continue;
+    }
+    if (!SALESFORCE_ID_REGEX.test(parentAccountId)) {
+      result.invalidParentAccountIdRows += 1;
+      continue;
+    }
+
+    const assetKey = getSalesforceRecordKey(assetId);
+    const accountKey = getSalesforceRecordKey(parentAccountId);
+    const existingCandidate = candidateByAsset.get(assetKey);
+    if (existingCandidate) {
+      if (existingCandidate.accountKey === accountKey) {
+        result.duplicateRows += 1;
+      } else {
+        conflictingAssetKeys.add(assetKey);
+      }
+      continue;
+    }
+
+    const candidate: Candidate = {
+      assetId,
+      assetKey,
+      parentAccountId,
+      accountKey,
+    };
     candidateByAsset.set(assetKey, candidate);
+    const componentCandidates = candidatesByComponent.get(componentKey) ?? [];
+    componentCandidates.push(candidate);
+    candidatesByComponent.set(componentKey, componentCandidates);
   }
 
-  for (const [assetKey, candidate] of candidateByAsset.entries()) {
-    if (!conflictingAssetKeys.has(assetKey)) {
+  const processedComponentKeys = new Set<string>();
+  const outputRows = [buildCSVRow(["_", "Id", "AccountId", "ParentId", "RecordTypeId"])];
+
+  for (const componentId of componentIds) {
+    const componentKey = componentId.toLowerCase();
+    if (processedComponentKeys.has(componentKey)) continue;
+    processedComponentKeys.add(componentKey);
+
+    for (const candidate of candidatesByComponent.get(componentKey) ?? []) {
+      if (conflictingAssetKeys.has(candidate.assetKey)) continue;
       outputRows.push(
         buildCSVRow([
-          CHILD_DETAILS_PARENT_TARGET_RECORD_TYPE_ID,
+          "[Asset]",
           candidate.assetId,
-          "",
-          "",
-          "",
-          "",
-          "",
           candidate.parentAccountId,
+          "",
+          CHILD_DETAILS_PARENT_TARGET_RECORD_TYPE_ID,
         ])
       );
       result.generatedRows += 1;
@@ -555,39 +535,183 @@ export function transformChildDetailsToParent(
   result.returnedComponentCount = returnedComponentKeys.size;
   result.skippedRows = Math.max(0, result.sourceRows - result.generatedRows);
   result.output = outputRows.join("\n");
-
   return result;
 }
 
+export function parseCancellationExecutionRows(
+  input: string,
+  expectedTickets: string[] = []
+): CancellationExecutionRow[] {
+  if (!input || !input.trim()) return [];
+  const expectedSet = new Set(expectedTickets.map(cleanTicket));
+  const lines = input.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+  const results: CancellationExecutionRow[] = [];
+  const seenIds = new Set<string>();
 
+  let idIdx = -1;
+  let ticketIdx = -1;
+  let statusIdx = -1;
+  let resultStatusIdx = -1;
+  let errorIdx = -1;
 
-export function parseCancellationExecutionRows(input: string): CancellationExecutionRow[] {
-  const rows = parseSOQLResult(input);
+  for (const line of lines) {
+    const tokens = parseCSVLine(line);
+    if (tokens.length === 0) continue;
+    const lowerTokens = tokens.map((t) => cleanHeader(t));
 
-  return rows
-    .map((row) => {
-      const id = row.id || "";
-      const ticket = row.ticket_number_read_only__c || row.ticketnumberreadonly__c || "";
-      const status = row.status || "";
-      const resultStatus = row.__status || row.resultstatus || "";
-      const errorMessage = row.__errors || row.errors || row.error || "";
-      return { id, ticket, status, resultStatus, errorMessage };
-    })
-    .filter((row) => row.id && row.ticket && row.status);
+    const isHeader = lowerTokens.some(
+      (t) =>
+        t === "id" ||
+        t.endsWith(".id") ||
+        t === "workorderid" ||
+        t.includes("ticket") ||
+        t.includes("status") ||
+        t.includes("error")
+    );
+
+    if (isHeader) {
+      lowerTokens.forEach((token, idx) => {
+        if (token === "__status" || token === "resultstatus") resultStatusIdx = idx;
+        else if (token === "id" || token.endsWith(".id") || token === "workorderid") {
+          if (idIdx === -1) idIdx = idx;
+        } else if (token.includes("ticket") || token.includes("casenumber") || token === "number") {
+          ticketIdx = idx;
+        } else if (token === "status") {
+          statusIdx = idx;
+        } else if (token.includes("error")) {
+          errorIdx = idx;
+        }
+      });
+      continue;
+    }
+
+    let rowId = "";
+    let rowTicket = "";
+    let rowStatus = "Canceled";
+    let resultStatus = "";
+    let errorMessage = "";
+
+    if (idIdx !== -1 && tokens[idIdx]) {
+      const candidate = cleanSalesforceId(tokens[idIdx]);
+      if (SALESFORCE_ID_REGEX.test(candidate)) rowId = candidate;
+    }
+    if (ticketIdx !== -1 && tokens[ticketIdx]) {
+      const candidate = cleanTicket(tokens[ticketIdx]);
+      if (candidate !== rowId && !candidate.toUpperCase().startsWith("0WO")) rowTicket = candidate;
+    }
+    if (statusIdx !== -1 && tokens[statusIdx]) {
+      const candidate = cleanValue(tokens[statusIdx]);
+      if (candidate && candidate !== rowTicket && candidate !== rowId) rowStatus = candidate;
+    }
+    if (resultStatusIdx !== -1 && tokens[resultStatusIdx]) {
+      resultStatus = cleanValue(tokens[resultStatusIdx]);
+    }
+    if (errorIdx !== -1 && tokens[errorIdx]) {
+      errorMessage = cleanValue(tokens[errorIdx]);
+    }
+
+    if (!rowId) {
+      for (const tok of tokens) {
+        const cleaned = cleanSalesforceId(tok);
+        if (SALESFORCE_ID_REGEX.test(cleaned)) {
+          rowId = cleaned;
+          break;
+        }
+      }
+    }
+
+    if (!rowTicket) {
+      for (const tok of tokens) {
+        const cleaned = cleanTicket(tok);
+        if (cleaned && cleaned !== rowId && expectedSet.has(cleaned)) {
+          rowTicket = cleaned;
+          break;
+        }
+      }
+      if (!rowTicket) {
+        for (const tok of tokens) {
+          const cleaned = cleanTicket(tok);
+          const upper = cleaned.toUpperCase();
+          if (
+            cleaned &&
+            cleaned !== rowId &&
+            !upper.startsWith("0WO") &&
+            upper !== "WORKORDER" &&
+            upper !== "[WORKORDER]" &&
+            upper !== "_" &&
+            /^[A-Za-z0-9_-]{6,35}$/.test(cleaned)
+          ) {
+            rowTicket = cleaned;
+            break;
+          }
+        }
+      }
+    }
+
+    if (rowId && rowTicket) {
+      const idKey = rowId.toLowerCase();
+      if (!seenIds.has(idKey)) {
+        seenIds.add(idKey);
+        results.push({
+          id: rowId,
+          ticket: rowTicket,
+          status: rowStatus,
+          resultStatus,
+          errorMessage,
+        });
+      }
+    }
+  }
+
+  return results;
 }
 
-export function buildCancellationCanceledOutput(rows: CancellationExecutionRow[], _cancellationType?: string): string {
+export function buildCancellationCanceledOutput(
+  rows: CancellationExecutionRow[],
+  _cancellationType?: string
+): string {
   const outputRows = [buildTSVRow(["_", "Id", "Ticket_Number_Read_Only__c", "Status"])];
-
   for (const row of rows) {
     outputRows.push(buildTSVRow(["[WorkOrder]", row.id, row.ticket, "Canceled"]));
   }
-
   return outputRows.join("\n");
 }
 
-export function buildCaseAssignmentRows(caseIds: string[]): CaseAssignmentRow[] {
-  return caseIds.map((id) => ({ id, status: "Open" }));
+export function buildCaseAssignmentRows(input: string): CaseAssignmentRow[] {
+  if (!input || !input.trim()) return [];
+  const rows: CaseAssignmentRow[] = [];
+  const seen = new Set<string>();
+
+  const lines = input.split("\n");
+  for (const line of lines) {
+    for (const match of line.matchAll(CASE_ID_REGEX)) {
+      const caseId = match[1];
+      const recordKey = caseId?.slice(0, 15);
+      if (!caseId || !recordKey || seen.has(recordKey)) continue;
+      seen.add(recordKey);
+
+      let openedDate: number | undefined = undefined;
+      const dateMatch = line.match(/\b(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{4})\b/);
+      if (dateMatch) {
+        const day = parseInt(dateMatch[1]!, 10);
+        const month = parseInt(dateMatch[2]!, 10) - 1;
+        const year = parseInt(dateMatch[3]!, 10);
+        openedDate = new Date(year, month, day).getTime();
+      } else {
+        const isoMatch = line.match(/\b(\d{4})[\/\.-](\d{1,2})[\/\.-](\d{1,2})\b/);
+        if (isoMatch) {
+          const year = parseInt(isoMatch[1]!, 10);
+          const month = parseInt(isoMatch[2]!, 10) - 1;
+          const day = parseInt(isoMatch[3]!, 10);
+          openedDate = new Date(year, month, day).getTime();
+        }
+      }
+
+      rows.push({ id: caseId, status: "Open", openedDate });
+    }
+  }
+
+  return rows;
 }
 
 export function chunkArray<T>(items: T[], size: number): T[][] {
@@ -609,13 +733,13 @@ export function downloadTextFile(filename: string, content: string, type = "text
   URL.revokeObjectURL(url);
 }
 
-export function buildCaseAssignmentOutput(assignments: Array<{ row: CaseAssignmentRow; owner: Pick<CaseOwner, "ownerId"> }>) {
+export function buildCaseAssignmentOutput(
+  assignments: Array<{ row: CaseAssignmentRow; owner: Pick<CaseOwner, "ownerId"> }>
+) {
   const outputLines: string[] = ['"_","Id","Status","OwnerId"'];
-
   assignments.forEach(({ row, owner }) => {
     outputLines.push(`"[Case]","${row.id}","${row.status}","${owner.ownerId}"`);
   });
-
   return outputLines.join("\n");
 }
 
@@ -641,13 +765,38 @@ function getSecureRandomIndex(maxExclusive: number): number {
 
 export function shuffleItems<T>(items: T[]): T[] {
   const shuffled = [...items];
-
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const swapIndex = getSecureRandomIndex(index + 1);
     [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex]!, shuffled[index]!];
   }
-
   return shuffled;
+}
+
+function sortCaseAssignmentRows(rows: CaseAssignmentRow[]): CaseAssignmentRow[] {
+  const groups = new Map<string, CaseAssignmentRow[]>();
+  rows.forEach((r) => {
+    const cat = r.category || "none";
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat)!.push(r);
+  });
+
+  const sortedRows: CaseAssignmentRow[] = [];
+  const categories = Array.from(groups.keys()).sort((a, b) => {
+    if (a === "none") return 1;
+    if (b === "none") return -1;
+    return a.localeCompare(b);
+  });
+
+  for (const cat of categories) {
+    const sortedGroup = [...groups.get(cat)!].sort((a, b) => {
+      const aDate = a.openedDate ?? Infinity;
+      const bDate = b.openedDate ?? Infinity;
+      return aDate - bDate;
+    });
+    sortedRows.push(...sortedGroup);
+  }
+
+  return sortedRows;
 }
 
 export function buildBalancedAssignments(
@@ -656,42 +805,24 @@ export function buildBalancedAssignments(
   roundRobinPointer?: number
 ): CaseAssignmentResult {
   const isRoundRobin = roundRobinPointer !== undefined;
-  
-  const groups = new Map<string, CaseAssignmentRow[]>();
-  rows.forEach(r => {
-    const cat = r.category || 'none';
-    if (!groups.has(cat)) groups.set(cat, []);
-    groups.get(cat)!.push(r);
-  });
-  
-  const shuffledRows: CaseAssignmentRow[] = [];
-  const categories = Array.from(groups.keys()).sort((a, b) => {
-    if (a === 'none') return 1;
-    if (b === 'none') return -1;
-    return a.localeCompare(b);
-  });
-  for (const cat of categories) {
-    shuffledRows.push(...shuffleItems(groups.get(cat)!));
-  }
-  
+  const sortedRows = sortCaseAssignmentRows(rows);
   const shuffledOwners = isRoundRobin ? owners : shuffleItems(owners);
 
   if (owners.length === 0) {
     return {
       output: buildCaseAssignmentOutput([]),
       assignedCount: 0,
-      unassignedCaseIds: rows.map(r => r.id),
+      unassignedCaseIds: rows.map((r) => r.id),
       ownerCount: 0,
       casesPerOwner: 0,
     };
   }
 
   const casesPerOwner = Math.floor(rows.length / owners.length);
-  const remainder = isRoundRobin ? (rows.length % owners.length) : 0;
-  const totalToAssign = (casesPerOwner * owners.length) + remainder;
+  const remainder = isRoundRobin ? rows.length % owners.length : 0;
+  const totalToAssign = casesPerOwner * owners.length + remainder;
 
   const assignments: Array<{ row: CaseAssignmentRow; owner: Pick<CaseOwner, "ownerId"> }> = [];
-  
   const extraOwners: CaseOwner[] = [];
   let nextPointer = roundRobinPointer ?? 0;
   let startOwner: CaseOwner | undefined;
@@ -700,26 +831,24 @@ export function buildBalancedAssignments(
   if (isRoundRobin) {
     const startIndex = roundRobinPointer % owners.length;
     startOwner = owners[startIndex];
-    
     for (let i = 0; i < remainder; i++) {
       extraOwners.push(owners[(startIndex + i) % owners.length]!);
     }
-    
     nextPointer = (startIndex + remainder) % owners.length;
     nextStartOwner = owners[nextPointer];
   }
 
-  let rPtr = isRoundRobin ? (roundRobinPointer % owners.length) : 0;
+  let rPtr = isRoundRobin ? roundRobinPointer % owners.length : 0;
   for (let i = 0; i < totalToAssign; i++) {
-     const owner = shuffledOwners[rPtr % shuffledOwners.length]!;
-     assignments.push({ row: shuffledRows[i]!, owner });
-     rPtr++;
+    const owner = shuffledOwners[rPtr % shuffledOwners.length]!;
+    assignments.push({ row: sortedRows[i]!, owner });
+    rPtr++;
   }
 
   return {
     output: buildCaseAssignmentOutput(assignments),
     assignedCount: assignments.length,
-    unassignedCaseIds: shuffledRows.slice(totalToAssign).map((row) => row.id),
+    unassignedCaseIds: sortedRows.slice(totalToAssign).map((row) => row.id),
     ownerCount: owners.length,
     casesPerOwner,
     remainder,
@@ -736,10 +865,12 @@ export function buildQuantityWiseAssignments(
 ): { result?: CaseAssignmentResult; error?: string } {
   if (!rows.length) return { error: "No Case IDs found" };
 
-  const selectedOwners = ownerConfigs.filter((owner) => owner.selected).map((owner) => ({
-    ownerId: owner.ownerId,
-    quantity: Number(owner.quantity || 0),
-  }));
+  const selectedOwners = ownerConfigs
+    .filter((owner) => owner.selected)
+    .map((owner) => ({
+      ownerId: owner.ownerId,
+      quantity: Number(owner.quantity || 0),
+    }));
 
   if (!selectedOwners.length) {
     return { error: "Select at least one owner" };
@@ -754,48 +885,150 @@ export function buildQuantityWiseAssignments(
     return { error: `Selected quantity (${totalQuantity}) cannot exceed ${rows.length} Case IDs` };
   }
 
-  const groups = new Map<string, CaseAssignmentRow[]>();
-  rows.forEach(r => {
-    const cat = r.category || 'none';
-    if (!groups.has(cat)) groups.set(cat, []);
-    groups.get(cat)!.push(r);
-  });
-  
-  const shuffledRows: CaseAssignmentRow[] = [];
-  const categories = Array.from(groups.keys()).sort((a, b) => {
-    if (a === 'none') return 1;
-    if (b === 'none') return -1;
-    return a.localeCompare(b);
-  });
-  for (const cat of categories) {
-    shuffledRows.push(...shuffleItems(groups.get(cat)!));
-  }
-
+  const sortedRows = sortCaseAssignmentRows(rows);
   const assignments: Array<{ row: CaseAssignmentRow; owner: { ownerId: string } }> = [];
   let rowIndex = 0;
+  const remainingNeeds = selectedOwners.map((o) => ({ ownerId: o.ownerId, qty: o.quantity }));
 
-  const remainingNeeds = selectedOwners.map(o => ({ ownerId: o.ownerId, qty: o.quantity }));
-  
   while (rowIndex < totalQuantity) {
-     let assignedInRound = false;
-     for (const ownerNeed of remainingNeeds) {
-        if (ownerNeed.qty > 0 && rowIndex < totalQuantity) {
-           assignments.push({ row: shuffledRows[rowIndex]!, owner: { ownerId: ownerNeed.ownerId } });
-           ownerNeed.qty--;
-           rowIndex++;
-           assignedInRound = true;
-        }
-     }
-     if (!assignedInRound) break;
+    let assignedInRound = false;
+    for (const ownerNeed of remainingNeeds) {
+      if (ownerNeed.qty > 0 && rowIndex < totalQuantity) {
+        assignments.push({ row: sortedRows[rowIndex]!, owner: { ownerId: ownerNeed.ownerId } });
+        ownerNeed.qty--;
+        rowIndex++;
+        assignedInRound = true;
+      }
+    }
+    if (!assignedInRound) break;
   }
 
   return {
     result: {
       output: buildCaseAssignmentOutput(assignments),
       assignedCount: assignments.length,
-      unassignedCaseIds: shuffledRows.slice(rowIndex).map((row) => row.id),
+      unassignedCaseIds: sortedRows.slice(rowIndex).map((row) => row.id),
       ownerCount: selectedOwners.length,
       casesPerOwner: 0,
     } satisfies CaseAssignmentResult,
   };
+}
+
+export function transformStatus(
+  tsv: string,
+  newStatus: string,
+  expectedType?: "WorkOrder" | "ServiceAppointment"
+): string {
+  if (!tsv.trim()) return "";
+  const lines = tsv.split(/\r?\n/);
+  if (lines.length < 2) return tsv;
+
+  if (expectedType) {
+    const hasWrongType = lines.some((line, i) => {
+      if (i === 0 || !line.trim()) return false;
+      if (expectedType === "WorkOrder" && (line.includes("[ServiceAppointment]") || line.includes('"08p'))) return true;
+      if (expectedType === "ServiceAppointment" && (line.includes("[WorkOrder]") || line.includes('"0WO'))) return true;
+      return false;
+    });
+    if (hasWrongType) {
+      return `ERROR: Invalid data pasted.\nYou pasted the wrong record type. Please ensure you are pasting ${expectedType} results.`;
+    }
+  }
+
+  const delimiter = tsv.includes("\t") ? "\t" : tsv.includes(",") ? "," : "\t";
+  const headers = (lines[0] || "").split(delimiter).map((h) => h.replace(/^"|"$/g, "").trim());
+  const statusIdx = headers.findIndex((h) => h.toLowerCase() === "status");
+  if (statusIdx === -1) return tsv;
+
+  const result = [lines[0]];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line || !line.trim()) continue;
+    const cols = line.split(delimiter);
+    if (cols.length > statusIdx) {
+      const oldVal = cols[statusIdx];
+      const hasQuotes = (oldVal || "").startsWith('"') && (oldVal || "").endsWith('"');
+      cols[statusIdx] = hasQuotes ? `"${newStatus}"` : newStatus;
+    }
+    result.push(cols.join(delimiter));
+  }
+
+  return result.join("\n");
+}
+
+export function buildPendingAsciiTable(exceptions: PendingTransferException[]): string {
+  if (exceptions.length === 0) return "";
+  const amcIds = exceptions.filter((e) => e.status === "AMC").map((e) => e.componentId);
+  const draftIds = exceptions.filter((e) => e.status === "Draft").map((e) => e.componentId);
+
+  const maxIdLen = Math.max(12, ...exceptions.map((e) => e.componentId.length));
+  const col1Width = maxIdLen + 4;
+  const col2Width = 8;
+  const col3Width = 84;
+
+  const pad = (str?: string, width = 0) => {
+    const s = str ?? "";
+    return s + " ".repeat(Math.max(0, width - s.length));
+  };
+
+  const border = `+${"-".repeat(col1Width + 2)}+${"-".repeat(col2Width + 2)}+${"-".repeat(col3Width + 2)}+`;
+  const header = `| ${pad("Component ID", col1Width)} | ${pad("Status", col2Width)} | ${pad("Remarks / Required Action", col3Width)} |`;
+  const lines: string[] = [border, header, border];
+
+  if (amcIds.length > 0) {
+    const remark = "Kindly coordinate with the CBO Team to complete the asset transfer.";
+    lines.push(`| ${pad(amcIds[0] ?? "", col1Width)} | ${pad("AMC", col2Width)} | ${pad(remark, col3Width)} |`);
+    for (let i = 1; i < amcIds.length; i++) {
+      lines.push(`| ${pad(amcIds[i] ?? "", col1Width)} | ${pad("", col2Width)} | ${pad("", col3Width)} |`);
+    }
+    lines.push(border);
+  }
+
+  if (draftIds.length > 0) {
+    const remark =
+      "Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.";
+    lines.push(`| ${pad(draftIds[0] ?? "", col1Width)} | ${pad("Draft", col2Width)} | ${pad(remark, col3Width)} |`);
+    for (let i = 1; i < draftIds.length; i++) {
+      lines.push(`| ${pad(draftIds[i] ?? "", col1Width)} | ${pad("", col2Width)} | ${pad("", col3Width)} |`);
+    }
+    lines.push(border);
+  }
+
+  return lines.join("\n");
+}
+
+export function buildPendingHtmlTable(exceptions: PendingTransferException[]): string {
+  if (exceptions.length === 0) return "";
+  const amcIds = exceptions.filter((e) => e.status === "AMC").map((e) => e.componentId);
+  const draftIds = exceptions.filter((e) => e.status === "Draft").map((e) => e.componentId);
+  const rows: string[] = [];
+
+  if (amcIds.length > 0) {
+    rows.push(`    <tr>
+      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-family: monospace, sans-serif;">${amcIds.join("<br/>")}</td>
+      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-weight: bold;">AMC</td>
+      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top;">Kindly coordinate with the CBO Team to complete the asset transfer.</td>
+    </tr>`);
+  }
+
+  if (draftIds.length > 0) {
+    rows.push(`    <tr>
+      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-family: monospace, sans-serif;">${draftIds.join("<br/>")}</td>
+      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-weight: bold;">Draft</td>
+      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top;">Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.</td>
+    </tr>`);
+  }
+
+  return `<table style="border-collapse: collapse; width: 100%; border: 1px solid #444; font-family: Calibri, Arial, sans-serif; font-size: 13px; margin: 12px 0;">
+  <thead>
+    <tr style="background-color: #f2f2f2;">
+      <th style="border: 1px solid #444; padding: 8px 12px; text-align: left; font-weight: bold; width: 25%;">Component ID</th>
+      <th style="border: 1px solid #444; padding: 8px 12px; text-align: left; font-weight: bold; width: 15%;">Status</th>
+      <th style="border: 1px solid #444; padding: 8px 12px; text-align: left; font-weight: bold;">Remarks / Required Action</th>
+    </tr>
+  </thead>
+  <tbody>
+${rows.join("\n")}
+  </tbody>
+</table>`;
 }

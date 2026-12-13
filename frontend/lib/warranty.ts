@@ -210,8 +210,188 @@ export function normalizeWarrantyModel(value: string): string {
   return value.trim().toUpperCase().replace(MODEL_WHITESPACE, "");
 }
 
+export const DEFAULT_WARRANTY_BRANCHES: readonly string[] = [
+  "Ahmedabad",
+  "Bangalore",
+  "Baroda",
+  "Bhopal",
+  "Bhubaneswar",
+  "Chandigarh",
+  "Chennai",
+  "Cochin",
+  "Coimbatore",
+  "Delhi",
+  "Ghaziabad",
+  "Goa",
+  "Gurgaon",
+  "Gurugram",
+  "Guwahati",
+  "Hyderabad",
+  "Indore",
+  "Jaipur",
+  "Jammu and Kashmir",
+  "Jamshedpur",
+  "Kochi",
+  "Kolkata",
+  "Lucknow",
+  "Ludhiana",
+  "Meghalaya",
+  "Mumbai",
+  "Nagpur",
+  "Nashik",
+  "Patna",
+  "Puducherry",
+  "Pune",
+  "Raipur",
+  "Secunderabad",
+  "Thane",
+  "Tripura",
+  "Trivandrum",
+  "Uttarakhand",
+  "Vijayawada",
+  "Vizag",
+];
+
+export const BRANCH_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ["GURGAON", "GURUGRAM"],
+  ["COCHIN", "KOCHI"],
+  ["BARODA", "VADODARA"],
+  ["BANGALORE", "BENGALURU"],
+  ["TRIVANDRUM", "THIRUVANANTHAPURAM"],
+  ["PUDUCHERRY", "PONDICHERRY"],
+  ["VIZAG", "VISAKHAPATNAM"],
+  ["KOLKATA", "CALCUTTA"],
+  ["CHENNAI", "MADRAS"],
+  ["MUMBAI", "BOMBAY"],
+];
+
+const BRANCH_LOWERCASE_WORDS = new Set(["and", "of", "the", "in"]);
+
+export function formatWarrantyBranchLabel(rawBranch: string): string {
+  const cleaned = rawBranch.trim().replace(/\s+/g, " ");
+  if (!cleaned) return "";
+  return cleaned
+    .split(" ")
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (idx > 0 && BRANCH_LOWERCASE_WORDS.has(lower)) {
+        return lower;
+      }
+      if (/^[A-Z0-9]{2,4}$/.test(word) && !["GOA"].includes(word)) {
+        return word;
+      }
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+}
+
 export function normalizeWarrantyBranch(value: string): string {
   return value.trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+export function expandWarrantyBranchVariants(normalizedBranch: string): string[] {
+  const variants = new Set<string>([normalizedBranch]);
+  for (const group of BRANCH_ALIAS_GROUPS) {
+    if (group.includes(normalizedBranch)) {
+      for (const alias of group) {
+        variants.add(alias);
+      }
+    }
+  }
+  return [...variants];
+}
+
+export function extractBranchesFromConditions(
+  rows: Array<{ branches?: string | null }>,
+): Array<{ name: string; ruleCount: number }> {
+  const stats = new Map<string, { displayName: string; ruleCount: number }>();
+
+  for (const row of rows) {
+    if (!row.branches?.trim()) continue;
+    const seenInRow = new Set<string>();
+    const parts = row.branches.split(/[,;\r\n]+/);
+
+    for (const part of parts) {
+      const key = normalizeWarrantyBranch(part);
+      if (!key || seenInRow.has(key)) continue;
+      seenInRow.add(key);
+
+      const formatted = formatWarrantyBranchLabel(part);
+      const existing = stats.get(key);
+      if (existing) {
+        existing.ruleCount += 1;
+      } else {
+        stats.set(key, { displayName: formatted, ruleCount: 1 });
+      }
+    }
+  }
+
+  return Array.from(stats.values())
+    .map((entry) => ({ name: entry.displayName, ruleCount: entry.ruleCount }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+}
+
+export function mergeWarrantyBranchOptions(
+  dbBranches: string[],
+  defaults: readonly string[] = DEFAULT_WARRANTY_BRANCHES,
+): string[] {
+  const merged = new Map<string, string>();
+
+  // Prioritize DB branch casing/labels first, then fill canonical defaults without case duplicates
+  for (const branch of [...dbBranches, ...defaults]) {
+    const key = normalizeWarrantyBranch(branch);
+    if (!key) continue;
+    if (!merged.has(key)) {
+      merged.set(key, formatWarrantyBranchLabel(branch));
+    }
+  }
+
+  return Array.from(merged.values()).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" }),
+  );
+}
+
+export function formatWarrantyBranchSummary(
+  branchOperator: string | null | undefined,
+  branches: string | null | undefined,
+  maxPreview = 3,
+): { label: string; fullTitle: string; list: string[]; isRestricted: boolean } {
+  if (!branchOperator || !branches?.trim()) {
+    return {
+      label: "All Branches",
+      fullTitle: "Applies across all branches",
+      list: [],
+      isRestricted: false,
+    };
+  }
+
+  const deduped = new Map<string, string>();
+  for (const part of branches.split(/[,;\r\n]+/)) {
+    const key = normalizeWarrantyBranch(part);
+    if (!key || deduped.has(key)) continue;
+    deduped.set(key, formatWarrantyBranchLabel(part));
+  }
+
+  const list = Array.from(deduped.values());
+  if (list.length === 0) {
+    return {
+      label: "All Branches",
+      fullTitle: "Applies across all branches",
+      list: [],
+      isRestricted: false,
+    };
+  }
+
+  const op = branchOperator.trim().toUpperCase();
+  const preview = list.slice(0, maxPreview).join(", ");
+  const extra = list.length > maxPreview ? ` (+${list.length - maxPreview})` : "";
+
+  return {
+    label: `${op}: ${preview}${extra}`,
+    fullTitle: `${op}: ${list.join(", ")}`,
+    list,
+    isRestricted: true,
+  };
 }
 
 export function parseBranchOperator(value: string): BranchOperator | null | "INVALID" {
@@ -416,9 +596,16 @@ export function matchesWarrantyBranch(
     .map((b) => b.trim().toUpperCase().replace(/\s+/g, " "))
     .filter(Boolean);
 
-  const containsBranch = branchList.some(
-    (b) => b === rawUserBranch || rawUserBranch.includes(b) || b.includes(rawUserBranch),
-  );
+  const userVariants = expandWarrantyBranchVariants(rawUserBranch);
+
+  const containsBranch = branchList.some((b) => {
+    const condVariants = expandWarrantyBranchVariants(b);
+    return userVariants.some((uVar) =>
+      condVariants.some(
+        (cVar) => cVar === uVar || uVar.includes(cVar) || cVar.includes(uVar),
+      ),
+    );
+  });
 
   if (op === "IN" || op === "EQUALS" || op === "=") {
     return containsBranch;

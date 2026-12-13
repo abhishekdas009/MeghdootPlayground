@@ -35,9 +35,17 @@ import {
   Search,
   RefreshCw,
   X,
+  Save,
+  Table2,
+  AlertCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUIStore, type CaseOwnerSummary } from "@/store/ui-store";
+import {
+  normalizeEmailListString,
+  type TableDensity,
+  type TrainingMomPreferences,
+} from "@/lib/daily-report-preferences";
 
 export interface Attendee {
   id: string;
@@ -1433,17 +1441,34 @@ export function TrainerMultiSelect({
   );
 }
 
-export function TrainingMOMMaker() {
+interface TrainingMOMMakerProps {
+  preferences?: TrainingMomPreferences;
+  tableDensity?: TableDensity;
+  onSavePreferences?: (next: Partial<TrainingMomPreferences>) => void;
+}
+
+export function TrainingMOMMaker({
+  preferences,
+  tableDensity = "comfortable",
+  onSavePreferences,
+}: TrainingMOMMakerProps = {}) {
   // Mode: SDE or CP
-  const [trainingMode, setTrainingMode] = React.useState<"SDE" | "CP">("SDE");
+  const [trainingMode, setTrainingMode] = React.useState<"SDE" | "CP">(
+    preferences?.defaultMode ?? "SDE"
+  );
 
   // Optional cross-training modules
-  const [includeCP, setIncludeCP] = React.useState(false);
-  const [includeFSL, setIncludeFSL] = React.useState(false);
+  const [includeCP, setIncludeCP] = React.useState(preferences?.defaultIncludeCP ?? false);
+  const [includeFSL, setIncludeFSL] = React.useState(preferences?.defaultIncludeFSL ?? false);
 
   // Recipient / Manager
-  const [recipientName, setRecipientName] = React.useState("@Soumyakanta Routray Sir");
-  const [recipientEmail, setRecipientEmail] = React.useState("soumyakanta.routray@bluestarindia.com");
+  const [recipientName, setRecipientName] = React.useState(
+    preferences?.recipientName ?? "@Soumyakanta Routray Sir"
+  );
+  const [recipientEmail, setRecipientEmail] = React.useState(
+    preferences?.recipientEmail ?? "soumyakanta.routray@bluestarindia.com"
+  );
+  const [ccEmails, setCcEmails] = React.useState(preferences?.ccEmails ?? "");
 
   // Date formatted as current date (e.g. 16-Nov-2026)
   const [sessionDate, setSessionDate] = React.useState(() => {
@@ -1452,8 +1477,27 @@ export function TrainingMOMMaker() {
   });
 
   // Separate Start Time and End Time
-  const [startTime, setStartTime] = React.useState("11:00 AM");
-  const [endTime, setEndTime] = React.useState("12:30 PM");
+  const [startTime, setStartTime] = React.useState(preferences?.startTime ?? "11:00 AM");
+  const [endTime, setEndTime] = React.useState(preferences?.endTime ?? "12:30 PM");
+
+  const [momPreviewTab, setMomPreviewTab] = React.useState<"email" | "tables">("email");
+  const [attendeeTableSearch, setAttendeeTableSearch] = React.useState("");
+
+  const lastMomPrefsRef = React.useRef<string>("");
+  React.useEffect(() => {
+    if (!preferences) return;
+    const serialized = JSON.stringify(preferences);
+    if (serialized === lastMomPrefsRef.current) return;
+    lastMomPrefsRef.current = serialized;
+    setTrainingMode(preferences.defaultMode);
+    setIncludeCP(preferences.defaultIncludeCP);
+    setIncludeFSL(preferences.defaultIncludeFSL);
+    setRecipientName(preferences.recipientName);
+    setRecipientEmail(preferences.recipientEmail);
+    setCcEmails(preferences.ccEmails);
+    setStartTime(preferences.startTime);
+    setEndTime(preferences.endTime);
+  }, [preferences]);
 
   // Combined session time string
   const sessionTime = React.useMemo(() => {
@@ -1836,8 +1880,41 @@ export function TrainingMOMMaker() {
     const targetEmail = recipientEmail.trim() || "soumyakanta.routray@bluestarindia.com";
     const subject = encodeURIComponent(`Minutes of Meeting (MOM) - ${trainingMode} Training Session [${sessionDate}]`);
     const plainText = encodeURIComponent(generatePlainTextMOM());
-    window.location.href = `mailto:${targetEmail}?subject=${subject}&body=${plainText}`;
+    const normalizedCc = normalizeEmailListString(ccEmails);
+    const ccQuery = normalizedCc ? `cc=${normalizedCc}&` : "";
+    window.location.href = `mailto:${targetEmail}?${ccQuery}subject=${subject}&body=${plainText}`;
     toast.info(`Opening mail draft addressed to ${targetEmail}`);
+  };
+
+  const handleSaveMomDefaults = () => {
+    if (!onSavePreferences) return;
+    onSavePreferences({
+      defaultMode: trainingMode,
+      recipientName: recipientName.trim() || "@Soumyakanta Routray Sir",
+      recipientEmail: recipientEmail.trim() || "soumyakanta.routray@bluestarindia.com",
+      ccEmails: normalizeEmailListString(ccEmails),
+      startTime,
+      endTime,
+      defaultIncludeCP: includeCP,
+      defaultIncludeFSL: includeFSL,
+    });
+    toast.success("Training MOM defaults saved!");
+  };
+
+  const handleCopyAttendeeTsv = async () => {
+    const codeCol = trainingMode === "SDE" ? "Employee Code" : "L Code / Dealer Code";
+    const tsv = [
+      ["Sl No.", "Name", codeCol, "Email Id"].join("\t"),
+      ...validAttendees.map((att, idx) =>
+        [idx + 1, att.name || "-", att.code || "-", att.email || "-"].join("\t")
+      ),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(tsv);
+      toast.success("Attendee table copied as Excel TSV!");
+    } catch {
+      toast.error("Failed to copy attendee table");
+    }
   };
 
   return (
@@ -1935,9 +2012,21 @@ export function TrainingMOMMaker() {
                   <User className="h-3.5 w-3.5 text-sky-500" />
                   Recipient / Manager
                 </span>
-                <span className="text-[10px] text-sky-500 font-semibold lowercase">
-                  (sends to this address)
-                </span>
+                {onSavePreferences ? (
+                  <button
+                    type="button"
+                    onClick={handleSaveMomDefaults}
+                    className="text-[11px] text-sky-500 font-bold hover:underline flex items-center gap-1 cursor-pointer normal-case tracking-normal"
+                    title="Save default training mode, recipient, CC, and session time"
+                  >
+                    <Save className="h-3 w-3" />
+                    <span>Save Defaults</span>
+                  </button>
+                ) : (
+                  <span className="text-[10px] text-sky-500 font-semibold lowercase">
+                    (sends to this address)
+                  </span>
+                )}
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2322,8 +2411,56 @@ export function TrainingMOMMaker() {
           </CardHeader>
 
           {/* Email Body Preview Container */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 border-b border-border/60 bg-muted/10">
+            <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-white/[0.05] border border-border/60">
+              <button
+                type="button"
+                onClick={() => setMomPreviewTab("email")}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                  momPreviewTab === "email"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>MOM Email Draft</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMomPreviewTab("tables")}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                  momPreviewTab === "tables"
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                <span>Attendee &amp; Curriculum Tables</span>
+                <span
+                  className={cn(
+                    "px-1.5 py-0.2 rounded-full text-[10px] font-mono",
+                    momPreviewTab === "tables"
+                      ? "bg-white/20 text-white"
+                      : "bg-sky-500/15 text-sky-600 dark:text-sky-300"
+                  )}
+                >
+                  {validAttendees.length}
+                </span>
+              </button>
+            </div>
+
+            {validAttendees.some((a) => !a.name.trim() || !a.email.trim()) && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                <AlertCircle className="h-3.5 w-3.5" />
+                Some attendee rows are missing Name or Email
+              </span>
+            )}
+          </div>
+
           <CardContent className="p-0 flex-1 rounded-b-xl overflow-hidden relative">
-            <div className="p-4 sm:p-6 md:p-8 overflow-y-auto max-h-[850px] space-y-4 select-text">
+            <div className={momPreviewTab === "email" ? "p-4 sm:p-6 md:p-8 overflow-y-auto max-h-[850px] space-y-4 select-text" : "hidden"}>
               {/* Email Envelope Meta Header */}
               <div className="p-3.5 sm:p-4 rounded-2xl bg-surface-recessed/60 dark:bg-[#07090e] border border-border/80 dark:border-white/[0.08] shadow-sm space-y-2">
                 <div className="flex items-center justify-between flex-wrap gap-2">
@@ -2342,6 +2479,16 @@ export function TrainingMOMMaker() {
                     Aptos (Body) · 11pt
                   </Badge>
                 </div>
+                {normalizeEmailListString(ccEmails) && (
+                  <div className="flex items-center gap-2 text-xs pt-1.5 border-t border-border/50">
+                    <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider min-w-[50px]">
+                      CC:
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground break-all">
+                      {normalizeEmailListString(ccEmails).split(",").join(", ")}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between flex-wrap gap-2 pt-1.5 border-t border-border/50">
                   <div className="flex items-center gap-2 text-xs flex-1">
                     <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider min-w-[50px]">
@@ -2714,6 +2861,161 @@ export function TrainingMOMMaker() {
                 </ul>
               </div>
             </div>
+
+            {momPreviewTab === "tables" && (
+              <div className="p-5 sm:p-6 overflow-y-auto max-h-[850px] space-y-6">
+                {/* Attendee Roster Table */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-sky-500" />
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                        Attendee Roster Preview ({validAttendees.length})
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="relative w-48 sm:w-56">
+                        <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                        <Input
+                          value={attendeeTableSearch}
+                          onChange={(e) => setAttendeeTableSearch(e.target.value)}
+                          placeholder="Filter attendees..."
+                          className="h-7.5 pl-8 text-xs rounded-lg"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={validAttendees.length === 0}
+                        onClick={handleCopyAttendeeTsv}
+                        className="h-7.5 px-2.5 text-[11px] font-bold rounded-lg gap-1"
+                      >
+                        <Copy className="h-3 w-3 text-emerald-500" />
+                        <span>Copy TSV</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-border/80 dark:border-white/[0.08] bg-white dark:bg-[#06070a] shadow-sm">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-[#0176D3] text-white text-xs font-bold border-b border-[#005fb2]">
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5 text-center w-14" : "px-3.5 py-2.5 text-center w-16"}>Sl No.</th>
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5"}>Name</th>
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5"}>
+                            {trainingMode === "SDE" ? "Employee Code" : "L Code / Dealer Code"}
+                          </th>
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5"}>Email Id</th>
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5 text-center w-24" : "px-3.5 py-2.5 text-center w-24"}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                        {validAttendees.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="p-6 text-center text-xs text-muted-foreground">
+                              No attendee rows entered yet. Add attendees or paste from Excel on the left.
+                            </td>
+                          </tr>
+                        ) : (
+                          validAttendees
+                            .filter((att) => {
+                              const q = attendeeTableSearch.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                att.name.toLowerCase().includes(q) ||
+                                att.code.toLowerCase().includes(q) ||
+                                att.email.toLowerCase().includes(q)
+                              );
+                            })
+                            .map((att, idx) => {
+                              const isComplete = Boolean(att.name.trim() && att.code.trim() && att.email.trim());
+                              const cellCls = tableDensity === "compact" ? "px-2.5 py-1.5 text-[11px]" : "px-3.5 py-2.5 text-xs";
+                              return (
+                                <tr key={att.id} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03]">
+                                  <td className={cn(cellCls, "text-center font-mono text-muted-foreground")}>{idx + 1}</td>
+                                  <td className={cn(cellCls, "font-semibold text-foreground")}>{att.name || "—"}</td>
+                                  <td className={cn(cellCls, "font-mono text-muted-foreground")}>{att.code || "—"}</td>
+                                  <td className={cn(cellCls, "text-sky-600 dark:text-sky-400")}>{att.email || "—"}</td>
+                                  <td className={cn(cellCls, "text-center")}>
+                                    <span
+                                      className={cn(
+                                        "inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border",
+                                        isComplete
+                                          ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                                          : "bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                      )}
+                                    >
+                                      {isComplete ? "Ready" : "Incomplete"}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Curriculum Coverage Matrix Table */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="h-4 w-4 text-purple-500" />
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                        Curriculum Coverage Table ({activeTopics.length} Modules)
+                      </h3>
+                    </div>
+                    <Badge variant="outline" className="text-[10px] font-mono">
+                      {sessionDate} · {sessionTime}
+                    </Badge>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-border/80 dark:border-white/[0.08] bg-white dark:bg-[#06070a] shadow-sm">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-100 dark:bg-white/[0.05] text-foreground text-xs font-bold border-b border-border/80">
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5"}>Track</th>
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5"}>Module</th>
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5 text-center w-24" : "px-3.5 py-2.5 text-center w-28"}>Bullets</th>
+                          <th className={tableDensity === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5"}>Key Highlights</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                        {topicSections.flatMap((section) =>
+                          section.modules.map((mod) => {
+                            const cellCls = tableDensity === "compact" ? "px-2.5 py-1.5 text-[11px]" : "px-3.5 py-2.5 text-xs";
+                            const pointCount =
+                              mod.points.length +
+                              (mod.subsections?.reduce((acc, s) => acc + s.points.length, 0) ?? 0);
+                            return (
+                              <tr key={`${section.id}-${mod.title}`} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03]">
+                                <td className={cellCls}>
+                                  <Badge variant="outline" className={cn("text-[10px] font-bold whitespace-nowrap", section.badgeClass)}>
+                                    {section.id.toUpperCase()}
+                                  </Badge>
+                                </td>
+                                <td className={cn(cellCls, "font-semibold text-foreground whitespace-nowrap")}>
+                                  {mod.title}
+                                </td>
+                                <td className={cn(cellCls, "text-center font-mono text-muted-foreground")}>
+                                  {pointCount}
+                                </td>
+                                <td className={cn(cellCls, "text-muted-foreground")}>
+                                  {mod.points.slice(0, 2).join(" • ")}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

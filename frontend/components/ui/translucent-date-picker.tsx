@@ -6,12 +6,25 @@ import { ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface TranslucentDatePickerProps {
+  id?: string;
+  inputRef?: React.RefObject<HTMLInputElement>;
+  ariaLabel?: string;
   value: string; // YYYY-MM-DD
   onChange: (value: string) => void;
   className?: string;
 }
 
-export function TranslucentDatePicker({ value, onChange, className }: TranslucentDatePickerProps) {
+export function TranslucentDatePicker({
+  id,
+  inputRef,
+  ariaLabel,
+  value,
+  onChange,
+  className,
+}: TranslucentDatePickerProps) {
+  const wrapperRef = React.useRef<HTMLDivElement>(null);
+  const internalInputRef = React.useRef<HTMLInputElement>(null);
+  const resolvedInputRef = inputRef ?? internalInputRef;
   const [isOpen, setIsOpen] = React.useState(false);
   const [currentMonth, setCurrentMonth] = React.useState(() => {
     if (value) {
@@ -161,23 +174,54 @@ export function TranslucentDatePicker({ value, onChange, className }: Translucen
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape" && isOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsOpen(false);
+    } else if (e.key === "Tab") {
+      setIsOpen(false);
+    } else if (e.key === "ArrowDown" && !isOpen) {
+      e.preventDefault();
+      setIsOpen(true);
+    } else if (e.key === "Enter" && isOpen) {
+      setIsOpen(false);
+    }
+  };
+
+  const handleBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (!wrapperRef.current?.contains(e.relatedTarget as Node | null)) {
+      setIsOpen(false);
+    }
+  };
+
   return (
-    <div className={cn("relative w-full", className)}>
+    <div ref={wrapperRef} onBlur={handleBlur} className={cn("relative w-full", className)}>
       <div className="glass-field-well px-3.5 py-1.5 flex items-center justify-between transition-all">
         <input 
+          id={id}
+          ref={resolvedInputRef}
           type="text"
+          aria-label={ariaLabel || "Installation Date"}
           value={inputValue}
           onChange={handleInputChange}
           onPaste={handlePaste}
           onFocus={() => setIsOpen(true)}
+          onKeyDown={handleKeyDown}
           placeholder="dd-mm-yyyy"
           className="w-full bg-transparent border-none outline-none text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-400 focus:ring-0 shadow-none p-0"
           style={{ border: "none", outline: "none", boxShadow: "none", background: "transparent" }}
         />
         <button
           type="button"
-          onClick={() => setIsOpen(!isOpen)}
+          tabIndex={-1}
+          aria-expanded={isOpen}
+          onClick={() => {
+            setIsOpen(!isOpen);
+            resolvedInputRef.current?.focus();
+          }}
           className="text-muted-foreground hover:text-foreground shrink-0 ml-1.5 focus:outline-none"
+          aria-label="Toggle date calendar"
         >
           <ChevronDown className={cn("h-4 w-4 transition-transform duration-200", isOpen && "rotate-180 text-sky-500")} />
         </button>
@@ -206,14 +250,18 @@ export function TranslucentDatePicker({ value, onChange, className }: Translucen
                 </span>
                 <div className="flex items-center gap-1">
                   <button 
+                    type="button"
                     onClick={handlePrevMonth}
                     className="p-1.5 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-foreground transition-colors"
+                    aria-label="Previous month"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <button 
+                    type="button"
                     onClick={handleNextMonth}
                     className="p-1.5 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-foreground transition-colors"
+                    aria-label="Next month"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -233,6 +281,7 @@ export function TranslucentDatePicker({ value, onChange, className }: Translucen
                   const isSelected = value === `${d.year}-${String(d.month + 1).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
                   return (
                     <button
+                      type="button"
                       key={i}
                       onClick={(e) => {
                          e.stopPropagation();
@@ -255,12 +304,14 @@ export function TranslucentDatePicker({ value, onChange, className }: Translucen
               
               <div className="flex items-center justify-between mt-4 pt-3 border-t border-white/10 dark:border-white/5">
                 <button 
+                  type="button"
                   onClick={handleClear}
                   className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Clear
                 </button>
                 <button 
+                  type="button"
                   onClick={handleToday}
                   className="text-xs font-bold text-primary hover:text-primary/80 transition-colors"
                 >

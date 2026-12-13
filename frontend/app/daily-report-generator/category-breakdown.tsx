@@ -37,10 +37,13 @@ import {
   TrendingUp,
   TrendingDown,
   Wand2,
+  Code2,
+  Save,
 } from "lucide-react";
 import * as xlsx from "xlsx";
 import Papa from "papaparse";
 import { cn } from "@/lib/utils";
+import type { CategoryBreakdownPreferences, TableDensity } from "@/lib/daily-report-preferences";
 import { ModernCalendarPicker } from "@/components/ui/modern-calendar-picker";
 import { WhatsAppChatBubbleSimulator } from "@/components/daily-report/whatsapp-chat-bubble-simulator";
 import { ReportHistoryDrawer } from "@/components/daily-report/report-history-drawer";
@@ -752,42 +755,161 @@ export function generateCategoryTableHtml(
 
 interface CategoryBreakdownModuleProps {
   onAppendToDailyEmail?: (htmlTable: string) => void;
+  preferences?: CategoryBreakdownPreferences;
+  tableDensity?: TableDensity;
+  onSavePreferences?: (next: Partial<CategoryBreakdownPreferences>) => void;
 }
 
-export function CategoryBreakdownModule({ onAppendToDailyEmail }: CategoryBreakdownModuleProps) {
+export function CategoryBreakdownModule({
+  onAppendToDailyEmail,
+  preferences,
+  tableDensity = "comfortable",
+  onSavePreferences,
+}: CategoryBreakdownModuleProps) {
   // ── Mode Switcher: UCPG vs CPSD ──
-  const [reportMode, setReportMode] = React.useState<ReportMode>("UCPG");
+  const [reportMode, setReportMode] = React.useState<ReportMode>(
+    preferences?.defaultReportMode ?? "UCPG"
+  );
   const [reportDate, setReportDate] = React.useState<string>(getLocalTodayIso);
   const [pasteMode, setPasteMode] = React.useState<"auto" | "full-sheet" | "single-col">("auto");
-  const [previewTab, setPreviewTab] = React.useState<"summary" | "sheet">("summary");
+  const [previewTab, setPreviewTab] = React.useState<"summary" | "sheet" | "markup">("summary");
 
   const [input, setInput] = React.useState<string>("");
 
   // Department name is strictly the current mode: "UCPG" or "CPSD"
   const activeDepartment = reportMode;
-  const [autoTitleCase, setAutoTitleCase] = React.useState<boolean>(true);
-  const [normalizeVariations, setNormalizeVariations] = React.useState<boolean>(true);
-  const [skipHeaderRow, setSkipHeaderRow] = React.useState<boolean>(true);
-  const [sortBy, setSortBy] = React.useState<"count-desc" | "count-asc" | "alpha-asc" | "original">(
-    "count-desc"
+  const [autoTitleCase, setAutoTitleCase] = React.useState<boolean>(
+    preferences?.autoTitleCase ?? true
   );
-  const [decimalPlaces, setDecimalPlaces] = React.useState<number>(2);
+  const [normalizeVariations, setNormalizeVariations] = React.useState<boolean>(
+    preferences?.normalizeVariations ?? true
+  );
+  const [skipHeaderRow, setSkipHeaderRow] = React.useState<boolean>(
+    preferences?.skipHeaderRow ?? true
+  );
+  const [sortBy, setSortBy] = React.useState<"count-desc" | "count-asc" | "alpha-asc" | "original">(
+    preferences?.sortBy ?? "count-desc"
+  );
+  const [decimalPlaces, setDecimalPlaces] = React.useState<number>(
+    preferences?.decimalPlaces ?? 2
+  );
 
   // Excel Table Enhancements
-  const [bandedRows, setBandedRows] = React.useState<boolean>(false);
-  const [showDataBars, setShowDataBars] = React.useState<boolean>(true);
-  const [showCumulative, setShowCumulative] = React.useState<boolean>(false);
-  const [groupOthersThreshold, setGroupOthersThreshold] = React.useState<number>(0);
-  const [categoryAlign, setCategoryAlign] = React.useState<"center" | "left">("center");
-  const [numberAlign, setNumberAlign] = React.useState<"center" | "right">("center");
+  const [bandedRows, setBandedRows] = React.useState<boolean>(preferences?.bandedRows ?? false);
+  const [showDataBars, setShowDataBars] = React.useState<boolean>(
+    preferences?.showDataBars ?? true
+  );
+  const [showCumulative, setShowCumulative] = React.useState<boolean>(
+    preferences?.showCumulative ?? false
+  );
+  const [groupOthersThreshold, setGroupOthersThreshold] = React.useState<number>(
+    preferences?.groupOthersThreshold ?? 0
+  );
+  const [categoryAlign, setCategoryAlign] = React.useState<"center" | "left">(
+    preferences?.categoryAlign ?? "center"
+  );
+  const [numberAlign, setNumberAlign] = React.useState<"center" | "right">(
+    preferences?.numberAlign ?? "center"
+  );
   const [excludedCategories, setExcludedCategories] = React.useState<string[]>([]);
   const [selectedColumnIndex, setSelectedColumnIndex] = React.useState<number>(-1); // -1 = Auto
   const [tableSearchFilter, setTableSearchFilter] = React.useState<string>("");
 
-  const [headerCategory, setHeaderCategory] = React.useState<string>("Category");
-  const [headerCount, setHeaderCount] = React.useState<string>("No. of Issues");
-  const [headerPercentage, setHeaderPercentage] = React.useState<string>("Percentage");
-  const [headerCumulative, setHeaderCumulative] = React.useState<string>("Cumulative %");
+  const [headerCategory, setHeaderCategory] = React.useState<string>(
+    preferences?.headerCategory ?? "Category"
+  );
+  const [headerCount, setHeaderCount] = React.useState<string>(
+    preferences?.headerCount ?? "No. of Issues"
+  );
+  const [headerPercentage, setHeaderPercentage] = React.useState<string>(
+    preferences?.headerPercentage ?? "Percentage"
+  );
+  const [headerCumulative, setHeaderCumulative] = React.useState<string>(
+    preferences?.headerCumulative ?? "Cumulative %"
+  );
+
+  const lastIncomingPrefsRef = React.useRef<string>("");
+  const suppressAutoSyncRef = React.useRef<boolean>(true);
+
+  React.useEffect(() => {
+    if (!preferences) return;
+    const serialized = JSON.stringify(preferences);
+    if (serialized === lastIncomingPrefsRef.current) return;
+    lastIncomingPrefsRef.current = serialized;
+    suppressAutoSyncRef.current = true;
+
+    setReportMode(preferences.defaultReportMode);
+    setAutoTitleCase(preferences.autoTitleCase);
+    setNormalizeVariations(preferences.normalizeVariations);
+    setSkipHeaderRow(preferences.skipHeaderRow);
+    setSortBy(preferences.sortBy);
+    setDecimalPlaces(preferences.decimalPlaces);
+    setBandedRows(preferences.bandedRows);
+    setShowDataBars(preferences.showDataBars);
+    setShowCumulative(preferences.showCumulative);
+    setGroupOthersThreshold(preferences.groupOthersThreshold);
+    setCategoryAlign(preferences.categoryAlign);
+    setNumberAlign(preferences.numberAlign);
+    setHeaderCategory(preferences.headerCategory);
+    setHeaderCount(preferences.headerCount);
+    setHeaderPercentage(preferences.headerPercentage);
+    setHeaderCumulative(preferences.headerCumulative);
+  }, [preferences]);
+
+  const currentSettingsSnapshot = React.useMemo<CategoryBreakdownPreferences>(
+    () => ({
+      defaultReportMode: reportMode,
+      autoTitleCase,
+      normalizeVariations,
+      skipHeaderRow,
+      sortBy,
+      decimalPlaces: (decimalPlaces === 0 || decimalPlaces === 1 ? decimalPlaces : 2) as 0 | 1 | 2,
+      bandedRows,
+      showDataBars,
+      showCumulative,
+      groupOthersThreshold: (groupOthersThreshold === 5 || groupOthersThreshold === 10
+        ? groupOthersThreshold
+        : 0) as 0 | 5 | 10,
+      categoryAlign,
+      numberAlign,
+      headerCategory: headerCategory.trim() || "Category",
+      headerCount: headerCount.trim() || "No. of Issues",
+      headerPercentage: headerPercentage.trim() || "Percentage",
+      headerCumulative: headerCumulative.trim() || "Cumulative %",
+      autoSyncPreferences: preferences?.autoSyncPreferences ?? true,
+    }),
+    [
+      reportMode,
+      autoTitleCase,
+      normalizeVariations,
+      skipHeaderRow,
+      sortBy,
+      decimalPlaces,
+      bandedRows,
+      showDataBars,
+      showCumulative,
+      groupOthersThreshold,
+      categoryAlign,
+      numberAlign,
+      headerCategory,
+      headerCount,
+      headerPercentage,
+      headerCumulative,
+      preferences?.autoSyncPreferences,
+    ]
+  );
+
+  React.useEffect(() => {
+    if (!onSavePreferences || !preferences?.autoSyncPreferences) return;
+    if (suppressAutoSyncRef.current) {
+      suppressAutoSyncRef.current = false;
+      return;
+    }
+    const serialized = JSON.stringify(currentSettingsSnapshot);
+    if (serialized === lastIncomingPrefsRef.current) return;
+    lastIncomingPrefsRef.current = serialized;
+    onSavePreferences(currentSettingsSnapshot);
+  }, [currentSettingsSnapshot, onSavePreferences, preferences?.autoSyncPreferences]);
 
   const [copiedType, setCopiedType] = React.useState<
     "html" | "tsv" | "md" | "csv" | "img" | "caption" | null
@@ -1792,9 +1914,25 @@ export function CategoryBreakdownModule({ onAppendToDailyEmail }: CategoryBreakd
 
             {/* ── Excel Advanced Table Features (Ribbon Style) ── */}
             <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-white/[0.06]">
-              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-blue-500" />
-                Excel Table Features & Options
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-blue-500" />
+                  Excel Table Features & Options
+                </div>
+                {onSavePreferences && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSavePreferences(currentSettingsSnapshot);
+                      toast.success("Category Breakdown defaults saved!");
+                    }}
+                    className="text-[11px] font-bold text-blue-600 dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer"
+                    title="Persist current Category Breakdown customization as default preferences"
+                  >
+                    <Save className="h-3 w-3" />
+                    <span>{preferences?.autoSyncPreferences ? "Auto-Saved" : "Save Defaults"}</span>
+                  </button>
+                )}
               </div>
 
               {/* Excel Table Toggles */}
@@ -2114,6 +2252,19 @@ export function CategoryBreakdownModule({ onAppendToDailyEmail }: CategoryBreakd
                     )}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewTab("markup")}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0",
+                    previewTab === "markup"
+                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/25"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  )}
+                >
+                  <Code2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>HTML &amp; Markup</span>
+                </button>
               </div>
 
               {/* Mode indicator pill */}
@@ -2292,6 +2443,91 @@ export function CategoryBreakdownModule({ onAppendToDailyEmail }: CategoryBreakd
                   <strong>&quot;Sample {reportMode} (Sheet)&quot;</strong> above.
                 </p>
               </div>
+            ) : previewTab === "markup" ? (
+              /* ── HTML, Markdown & TSV Code Preview Tab ── */
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-foreground flex items-center gap-1.5">
+                      <Code2 className="h-3.5 w-3.5 text-blue-500" />
+                      Markdown Table Preview
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyMarkdown}
+                      className="text-[11px] font-bold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
+                    >
+                      {copiedType === "md" ? "✓ Copied" : "Copy Markdown"}
+                    </button>
+                  </div>
+                  <pre className="p-3.5 rounded-xl bg-slate-950 text-sky-200 font-mono text-[11px] overflow-x-auto border border-white/[0.08] leading-relaxed">
+                    {[
+                      `| ${[headersConfig.category, headersConfig.count, headersConfig.percentage, ...(showCumulative ? [headersConfig.cumulative || "Cumulative %"] : [])].join(" | ")} |`,
+                      `| ${[headersConfig.category, headersConfig.count, headersConfig.percentage, ...(showCumulative ? [headersConfig.cumulative || "Cumulative %"] : [])].map(() => ":---:").join(" | ")} |`,
+                      ...parsed.rows.map((r) => {
+                        const row = [r.category, String(r.count), `${r.percentage.toFixed(decimalPlaces)}%`];
+                        if (showCumulative) row.push(`${r.cumulativePercentage.toFixed(decimalPlaces)}%`);
+                        return `| ${row.join(" | ")} |`;
+                      }),
+                      `| **Total** | **${parsed.total}** | **100.00%** |${showCumulative ? " **100.00%** |" : ""}`,
+                    ].join("\n")}
+                  </pre>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-foreground flex items-center gap-1.5">
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-500" />
+                      Excel / TSV Clipboard Format
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyTsv}
+                      className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {copiedType === "tsv" ? "✓ Copied" : "Copy TSV"}
+                    </button>
+                  </div>
+                  <pre className="p-3.5 rounded-xl bg-slate-950 text-emerald-200 font-mono text-[11px] overflow-x-auto border border-white/[0.08] leading-relaxed">
+                    {[
+                      [headersConfig.category, headersConfig.count, headersConfig.percentage, ...(showCumulative ? [headersConfig.cumulative || "Cumulative %"] : [])].join("\t"),
+                      ...parsed.rows.map((r) => {
+                        const row = [r.category, String(r.count), `${r.percentage.toFixed(decimalPlaces)}%`];
+                        if (showCumulative) row.push(`${r.cumulativePercentage.toFixed(decimalPlaces)}%`);
+                        return row.join("\t");
+                      }),
+                      ["Total", String(parsed.total), "100.00%", ...(showCumulative ? ["100.00%"] : [])].join("\t"),
+                    ].join("\n")}
+                  </pre>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-foreground flex items-center gap-1.5">
+                      <Table className="h-3.5 w-3.5 text-violet-500" />
+                      Outlook / Email HTML Table Markup
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyFormattedTable}
+                      className="text-[11px] font-bold text-violet-600 dark:text-violet-400 hover:underline cursor-pointer"
+                    >
+                      {copiedType === "html" ? "✓ Copied HTML" : "Copy HTML"}
+                    </button>
+                  </div>
+                  <pre className="p-3.5 rounded-xl bg-slate-950 text-slate-300 font-mono text-[11px] overflow-x-auto max-h-[260px] border border-white/[0.08] leading-relaxed">
+                    {generateCategoryTableHtml(parsed.rows, parsed.total, headersConfig, {
+                      theme: currentTheme,
+                      decimalPlaces,
+                      showCumulative,
+                      showDataBars,
+                      bandedRows,
+                      categoryAlign,
+                      numberAlign,
+                    })}
+                  </pre>
+                </div>
+              </div>
             ) : previewTab === "sheet" && parsed.rawRows && parsed.rawRows.length > 0 ? (
               /* ── Pasted Sheet Preview Tab (Image 3 Style) ── */
               <div className="space-y-4">
@@ -2315,11 +2551,14 @@ export function CategoryBreakdownModule({ onAppendToDailyEmail }: CategoryBreakd
                     <thead>
                       <tr className="bg-[#0176D3] text-white font-bold border-b border-[#005fb2]">
                         {parsed.detectedHeaders.map((h, i) => (
-                          <th
-                            key={i}
-                            className="px-3 py-2.5 border-r border-[#005fb2] last:border-r-0 whitespace-nowrap font-bold text-white text-[12px] tracking-wide"
-                            style={{ backgroundColor: "#0176D3", color: "#FFFFFF", fontWeight: "bold" }}
-                          >
+                            <th
+                              key={i}
+                              className={cn(
+                                tableDensity === "compact" ? "px-2.5 py-1.5 text-[11px]" : "px-3 py-2.5 text-[12px]",
+                                "border-r border-[#005fb2] last:border-r-0 whitespace-nowrap font-bold text-white tracking-wide"
+                              )}
+                              style={{ backgroundColor: "#0176D3", color: "#FFFFFF", fontWeight: "bold" }}
+                            >
                             <span>{h}</span>
                             {i === parsed.selectedColumnIndex && (
                               <span className="ml-1.5 text-amber-300 font-bold" title="Referenced category column (Column F)">
@@ -2337,10 +2576,13 @@ export function CategoryBreakdownModule({ onAppendToDailyEmail }: CategoryBreakd
                           className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors"
                         >
                           {row.map((cell, cIdx) => (
-                            <td
-                              key={cIdx}
-                              className="px-3 py-2 border-r border-slate-100 dark:border-white/[0.05] whitespace-nowrap text-slate-800 dark:text-slate-200"
-                            >
+                              <td
+                                key={cIdx}
+                                className={cn(
+                                  tableDensity === "compact" ? "px-2.5 py-1 text-[11px]" : "px-3 py-2 text-xs",
+                                  "border-r border-slate-100 dark:border-white/[0.05] whitespace-nowrap text-slate-800 dark:text-slate-200"
+                                )}
+                              >
                               {cIdx === parsed.selectedColumnIndex && cell ? (
                                 <span className={getIssueTypeBadgeClass(cell)}>{cell}</span>
                               ) : (

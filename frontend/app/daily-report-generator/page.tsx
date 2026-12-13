@@ -31,6 +31,9 @@ import {
   Save,
   Code2,
   GraduationCap,
+  SlidersHorizontal,
+  Table2,
+  Users,
 } from "lucide-react";
 import {
   DEFAULT_STATUS_REPORT_QUERIES,
@@ -38,6 +41,28 @@ import {
   setLocalStoredQuery,
   type StatusReportQueryItem,
 } from "@/lib/status-report-queries";
+import {
+  DEFAULT_DAILY_REPORT_PREFERENCES,
+  buildStatusSummaryRows,
+  countCustomizedPreferences,
+  formatReportDateByPreference,
+  interpolateReportTemplate,
+  loadDailyReportPreferences,
+  resetDailyReportPreferences,
+  resolveEmailRecipients,
+  resolveInitialDailyReportTab,
+  saveDailyReportPreferences,
+  type CategoryBreakdownPreferences,
+  type DailyReportPreferenceSection,
+  type DailyReportPreferences,
+  type DailyReportTab,
+  type TrainingMomPreferences,
+} from "@/lib/daily-report-preferences";
+import { DailyReportPreferencesDrawer } from "@/components/daily-report/daily-report-preferences-drawer";
+import {
+  MergedSheetTablePreview,
+  StatusSummaryTablePreview,
+} from "@/components/daily-report/status-merger-table-preview";
 import * as xlsx from "xlsx";
 import Papa from "papaparse";
 import { cn } from "@/lib/utils";
@@ -64,17 +89,32 @@ interface ReportData {
 }
 
 export default function DailyReportGeneratorPage() {
+  const [preferences, setPreferences] = React.useState<DailyReportPreferences>(
+    DEFAULT_DAILY_REPORT_PREFERENCES
+  );
+  const [isPreferencesOpen, setIsPreferencesOpen] = React.useState(false);
+  const [preferencesInitialSection, setPreferencesInitialSection] =
+    React.useState<DailyReportPreferenceSection>("general");
+
   const [closedInput, setClosedInput] = React.useState("");
   const [otherInput, setOtherInput] = React.useState("");
-  const [reportDate, setReportDate] = React.useState(() => {
-    const d = new Date();
-    return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
-  });
-  const [managerName, setManagerName] = React.useState("@soumyakanta.routray@bluestarindia.com Sir");
-  
+  const [reportDate, setReportDate] = React.useState(() =>
+    formatReportDateByPreference(DEFAULT_DAILY_REPORT_PREFERENCES.general.dateFormat)
+  );
+  const [managerName, setManagerName] = React.useState(
+    DEFAULT_DAILY_REPORT_PREFERENCES.statusReport.managerName
+  );
+  const [ccEmails, setCcEmails] = React.useState(
+    DEFAULT_DAILY_REPORT_PREFERENCES.statusReport.ccEmails
+  );
+
   const [reportData, setReportData] = React.useState<ReportData | null>(null);
   const [mergedData, setMergedData] = React.useState<any[][] | null>(null);
-  const [activeTab, setActiveTab] = React.useState<"category-breakdown" | "status-merger" | "training-mom">("category-breakdown");
+  const [rawMergedRowCount, setRawMergedRowCount] = React.useState(0);
+  const [activeTab, setActiveTab] = React.useState<DailyReportTab>("category-breakdown");
+  const [outputPreviewMode, setOutputPreviewMode] = React.useState<
+    "email" | "summary-table" | "merged-sheet"
+  >("email");
   const [categoryInputForEmail, setCategoryInputForEmail] = React.useState("");
   const [categoryBreakdownHtml, setCategoryBreakdownHtml] = React.useState<string | null>(null);
   const [categoryRowsForExcel, setCategoryRowsForExcel] = React.useState<{ rows: CategoryRow[]; total: number } | null>(null);
@@ -104,12 +144,16 @@ export default function DailyReportGeneratorPage() {
 
   React.useEffect(() => {
     setIsMounted(true);
+    const loadedPrefs = loadDailyReportPreferences();
+    setPreferences(loadedPrefs);
+    setManagerName(loadedPrefs.statusReport.managerName);
+    setCcEmails(loadedPrefs.statusReport.ccEmails);
+    setReportDate(formatReportDateByPreference(loadedPrefs.general.dateFormat));
+
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
-      if (tab === "training-mom" || tab === "status-merger" || tab === "category-breakdown") {
-        setActiveTab(tab as any);
-      }
+      setActiveTab(resolveInitialDailyReportTab(tab, loadedPrefs));
     }
     // Fetch persisted queries from Prisma table
     fetch("/api/status-report-queries")
@@ -283,6 +327,8 @@ export default function DailyReportGeneratorPage() {
       merged = dedupedMerged;
     }
 
+    const preDedupRows = merged.length > 0 ? merged.length - 1 : 0;
+    setRawMergedRowCount(preDedupRows);
     setMergedData(merged);
 
     // Dynamic Parsing based on Status column
@@ -341,16 +387,37 @@ export default function DailyReportGeneratorPage() {
 
     if (categoryInputForEmail.trim()) {
       const parsedCat = parseCategories(categoryInputForEmail, {
-        autoTitleCase: true,
-        normalizeVariations: true,
-        skipHeaderRow: true,
-        sortBy: "count-desc",
+        autoTitleCase: preferences.categoryBreakdown.autoTitleCase,
+        normalizeVariations: preferences.categoryBreakdown.normalizeVariations,
+        skipHeaderRow: preferences.categoryBreakdown.skipHeaderRow,
+        sortBy: preferences.categoryBreakdown.sortBy,
+        groupOthersThreshold: preferences.categoryBreakdown.groupOthersThreshold,
       });
       if (parsedCat.rows.length > 0) {
-        const catHtml = generateCategoryTableHtml(parsedCat.rows, parsedCat.total);
+        const catHtml = generateCategoryTableHtml(
+          parsedCat.rows,
+          parsedCat.total,
+          {
+            category: preferences.categoryBreakdown.headerCategory,
+            count: preferences.categoryBreakdown.headerCount,
+            percentage: preferences.categoryBreakdown.headerPercentage,
+            cumulative: preferences.categoryBreakdown.headerCumulative,
+          },
+          {
+            decimalPlaces: preferences.categoryBreakdown.decimalPlaces,
+            bandedRows: preferences.categoryBreakdown.bandedRows,
+            showDataBars: preferences.categoryBreakdown.showDataBars,
+            showCumulative: preferences.categoryBreakdown.showCumulative,
+            categoryAlign: preferences.categoryBreakdown.categoryAlign,
+            numberAlign: preferences.categoryBreakdown.numberAlign,
+          }
+        );
         setCategoryBreakdownHtml(catHtml);
         setCategoryRowsForExcel({ rows: parsedCat.rows, total: parsedCat.total });
       }
+    } else {
+      setCategoryBreakdownHtml(null);
+      setCategoryRowsForExcel(null);
     }
 
     toast.success("Report generated and files merged successfully!");
@@ -393,13 +460,123 @@ export default function DailyReportGeneratorPage() {
     }
   };
 
+  const handleOpenPreferences = (section?: DailyReportPreferenceSection) => {
+    const resolvedSection: DailyReportPreferenceSection =
+      section ??
+      (activeTab === "category-breakdown"
+        ? "categoryBreakdown"
+        : activeTab === "status-merger"
+          ? "statusReport"
+          : "trainingMom");
+    setPreferencesInitialSection(resolvedSection);
+    setIsPreferencesOpen(true);
+  };
+
+  const handleSavePreferences = (next: DailyReportPreferences) => {
+    const saved = saveDailyReportPreferences(next);
+    setPreferences(saved);
+    setManagerName(saved.statusReport.managerName);
+    setCcEmails(saved.statusReport.ccEmails);
+    if (saved.general.dateFormat !== preferences.general.dateFormat) {
+      setReportDate(formatReportDateByPreference(saved.general.dateFormat));
+    }
+  };
+
+  const handleResetPreferences = (section?: DailyReportPreferenceSection) => {
+    const updated = resetDailyReportPreferences(section);
+    setPreferences(updated);
+    if (!section || section === "statusReport") {
+      setManagerName(updated.statusReport.managerName);
+      setCcEmails(updated.statusReport.ccEmails);
+    }
+    if (!section || section === "general") {
+      setReportDate(formatReportDateByPreference(updated.general.dateFormat));
+    }
+  };
+
+  const handleUpdateCategoryPreferences = React.useCallback(
+    (partial: Partial<CategoryBreakdownPreferences>) => {
+      setPreferences((prev) => {
+        const next: DailyReportPreferences = {
+          ...prev,
+          categoryBreakdown: { ...prev.categoryBreakdown, ...partial },
+        };
+        return saveDailyReportPreferences(next);
+      });
+    },
+    []
+  );
+
+  const handleUpdateMomPreferences = React.useCallback(
+    (partial: Partial<TrainingMomPreferences>) => {
+      setPreferences((prev) => {
+        const next: DailyReportPreferences = {
+          ...prev,
+          trainingMom: { ...prev.trainingMom, ...partial },
+        };
+        return saveDailyReportPreferences(next);
+      });
+    },
+    []
+  );
+
+  const handleSelectTab = (nextTab: DailyReportTab) => {
+    setActiveTab(nextTab);
+    if (isMounted) {
+      setPreferences((prev) => {
+        if (prev.general.lastActiveTab === nextTab) return prev;
+        return saveDailyReportPreferences({
+          ...prev,
+          general: { ...prev.general, lastActiveTab: nextTab },
+        });
+      });
+    }
+  };
+
+  const handleSaveStatusRecipientsAsDefault = () => {
+    const updated = saveDailyReportPreferences({
+      ...preferences,
+      statusReport: {
+        ...preferences.statusReport,
+        managerName,
+        ccEmails,
+      },
+    });
+    setPreferences(updated);
+    setCcEmails(updated.statusReport.ccEmails);
+    toast.success("Default Manager & CC recipients saved!");
+  };
+
+  const customizedPreferencesCount = React.useMemo(
+    () => countCustomizedPreferences(preferences),
+    [preferences]
+  );
+
+  const resolvedRecipients = React.useMemo(
+    () => resolveEmailRecipients(managerName, ccEmails),
+    [managerName, ccEmails]
+  );
+
+  const statusEmailSubject = React.useMemo(
+    () => `${preferences.statusReport.subjectPrefix.trim() || "Daily Support Ticket Summary"} ${reportDate}`,
+    [preferences.statusReport.subjectPrefix, reportDate]
+  );
+
+  const statusSummaryRows = React.useMemo(
+    () =>
+      reportData
+        ? buildStatusSummaryRows(reportData, preferences.statusReport.includeZeroStatusRows)
+        : [],
+    [reportData, preferences.statusReport.includeZeroStatusRows]
+  );
+
   const handleDraftEmail = () => {
     if (!reportData) return;
-    const cleanEmail = managerName.replace('@', '').replace(/ Sir/i, '').trim();
-    const ccEmails = "hemaldivecha@bluestarindia.com,shalini.awasthi@bluestarindia.com,serviceithd@bluestarindia.com";
-    const subject = encodeURIComponent(`Daily Support Ticket Summary ${reportDate}`);
-    
-    window.location.href = `mailto:${cleanEmail}?cc=${ccEmails}&subject=${subject}`;
+    const { toEmail, ccJoinedForMailto } = resolvedRecipients;
+    const subject = encodeURIComponent(statusEmailSubject);
+    const ccQuery = ccJoinedForMailto ? `cc=${ccJoinedForMailto}&` : "";
+
+    window.location.href = `mailto:${toEmail}?${ccQuery}subject=${subject}`;
     toast.info("Draft opened! Just press Ctrl+V to paste the entire report.");
   };
 
@@ -455,7 +632,7 @@ export default function DailyReportGeneratorPage() {
         <div className="glass-mode-toggle p-1.5 rounded-2xl inline-flex flex-wrap lg:flex-nowrap items-center gap-1 relative max-w-full">
           <button
             type="button"
-            onClick={() => setActiveTab("category-breakdown")}
+            onClick={() => handleSelectTab("category-breakdown")}
             className={cn(
               "flex items-center gap-2 px-3 xl:px-4 py-2 rounded-xl text-xs sm:text-[13px] font-bold transition-all relative z-10 cursor-pointer whitespace-nowrap shrink-0",
               activeTab === "category-breakdown"
@@ -486,7 +663,7 @@ export default function DailyReportGeneratorPage() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab("status-merger")}
+            onClick={() => handleSelectTab("status-merger")}
             className={cn(
               "flex items-center gap-2 px-3 xl:px-4 py-2 rounded-xl text-xs sm:text-[13px] font-bold transition-all relative z-10 cursor-pointer whitespace-nowrap shrink-0",
               activeTab === "status-merger"
@@ -509,7 +686,7 @@ export default function DailyReportGeneratorPage() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab("training-mom")}
+            onClick={() => handleSelectTab("training-mom")}
             className={cn(
               "flex items-center gap-2 px-3 xl:px-4 py-2 rounded-xl text-xs sm:text-[13px] font-bold transition-all relative z-10 cursor-pointer whitespace-nowrap shrink-0",
               activeTab === "training-mom"
@@ -540,8 +717,8 @@ export default function DailyReportGeneratorPage() {
           </button>
         </div>
 
-        <div className="hidden 2xl:flex items-center gap-2 text-xs text-muted-foreground font-medium">
-          <span className="glass-surface flex items-center gap-1.5 text-blue-700 dark:text-sky-300 px-3 py-1.5 rounded-xl font-semibold">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
+          <span className="hidden 2xl:flex glass-surface items-center gap-1.5 text-blue-700 dark:text-sky-300 px-3 py-1.5 rounded-xl font-semibold">
             {activeTab === "category-breakdown" ? (
               <>
                 <Sparkles className="h-3.5 w-3.5" />
@@ -559,6 +736,22 @@ export default function DailyReportGeneratorPage() {
               </>
             )}
           </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => handleOpenPreferences()}
+            className="h-9 px-3.5 rounded-xl border-border/80 dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.04] hover:border-sky-500/45 text-foreground font-bold gap-2 shadow-sm cursor-pointer"
+            title="Configure Daily Report defaults, email recipients, and table preview preferences"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-sky-500" />
+            <span>Preferences</span>
+            {customizedPreferencesCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-sky-500/15 text-sky-600 dark:text-sky-300 border border-sky-500/25">
+                {customizedPreferencesCount}
+              </span>
+            )}
+          </Button>
         </div>
       </div>
 
@@ -566,15 +759,22 @@ export default function DailyReportGeneratorPage() {
       {activeTab === "category-breakdown" ? (
         <motion.div key="tab-cat" {...PANEL_SWAP_MOTION} className="w-full">
           <CategoryBreakdownModule
+            preferences={preferences.categoryBreakdown}
+            tableDensity={preferences.general.tableDensity}
+            onSavePreferences={handleUpdateCategoryPreferences}
             onAppendToDailyEmail={(html) => {
               setCategoryBreakdownHtml(html);
-              setActiveTab("status-merger");
+              handleSelectTab("status-merger");
             }}
           />
         </motion.div>
       ) : activeTab === "training-mom" ? (
         <motion.div key="tab-mom" {...PANEL_SWAP_MOTION} className="w-full">
-          <TrainingMOMMaker />
+          <TrainingMOMMaker
+            preferences={preferences.trainingMom}
+            tableDensity={preferences.general.tableDensity}
+            onSavePreferences={handleUpdateMomPreferences}
+          />
         </motion.div>
       ) : (
         <motion.div key="tab-merger" {...PANEL_SWAP_MOTION} className="grid grid-cols-1 lg:grid-cols-12 gap-8 w-full">
@@ -739,8 +939,38 @@ export default function DailyReportGeneratorPage() {
                 </div>
                 <div className="grid grid-cols-1 gap-4">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"><User className="h-3.5 w-3.5"/> Addressed To</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <User className="h-3.5 w-3.5"/> Addressed To
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleSaveStatusRecipientsAsDefault}
+                        className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer"
+                        title="Save current Addressed To and CC list as defaults"
+                      >
+                        <Save className="h-3 w-3" />
+                        Save as Default
+                      </button>
+                    </div>
                     <Input value={managerName} onChange={(e) => setManagerName(e.target.value)} className="bg-surface-recessed/60 dark:bg-[#06070a] border-border/70 dark:border-white/[0.08] font-medium rounded-xl text-foreground" />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5"/> CC Recipients
+                      </label>
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        {resolvedRecipients.ccList.length} email{resolvedRecipients.ccList.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <Input
+                      value={ccEmails}
+                      onChange={(e) => setCcEmails(e.target.value)}
+                      placeholder="comma-separated CC email addresses"
+                      className="bg-surface-recessed/60 dark:bg-[#06070a] border-border/70 dark:border-white/[0.08] font-mono text-[11px] rounded-xl text-foreground"
+                    />
                   </div>
                 </div>
               </div>
@@ -778,109 +1008,233 @@ export default function DailyReportGeneratorPage() {
                 </div>
               )}
             </CardHeader>
+
+            {/* Preview Switcher Strip */}
+            {reportData && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 border-b border-border/50 dark:border-white/[0.06] bg-slate-50/75 dark:bg-white/[0.02]">
+                <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-white/[0.05] border border-border/60">
+                  <button
+                    type="button"
+                    onClick={() => setOutputPreviewMode("email")}
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                      outputPreviewMode === "email"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    <span>Email Draft</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOutputPreviewMode("summary-table")}
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                      outputPreviewMode === "summary-table"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Table2 className="h-3.5 w-3.5" />
+                    <span>Summary Table</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOutputPreviewMode("merged-sheet")}
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                      outputPreviewMode === "merged-sheet"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>Merged Sheet</span>
+                    {mergedData && mergedData.length > 1 && (
+                      <span
+                        className={cn(
+                          "px-1.5 py-0.2 rounded-full text-[10px] font-mono",
+                          outputPreviewMode === "merged-sheet"
+                            ? "bg-white/20 text-white"
+                            : "bg-sky-500/15 text-sky-600 dark:text-sky-300"
+                        )}
+                      >
+                        {mergedData.length - 1}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenPreferences("statusReport")}
+                  className="text-[11px] font-bold text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3 w-3 text-sky-500" />
+                  <span>Format & Email Settings</span>
+                </button>
+              </div>
+            )}
+
             <CardContent className="p-0 flex-1 rounded-b-xl overflow-hidden relative min-h-[420px]">
               {!reportData ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 p-8 text-center">
                   <Mail className="h-12 w-12 mb-4 opacity-20" />
                   <p className="font-medium text-lg mb-2">No Report Generated Yet</p>
-                  <p className="text-sm opacity-70">Fill in the inputs and click generate to preview your email here.</p>
+                  <p className="text-sm opacity-70">Fill in the inputs and click generate to preview your email and tables here.</p>
                 </div>
               ) : (
-                <div className="p-6 md:p-8 overflow-y-auto max-h-[800px] text-[15px] font-sans text-slate-800 dark:text-slate-300 select-text">
-                  <div id="email-report-content" style={{ fontFamily: "'Aptos', 'Aptos (Body)', Aptos, Calibri, Arial, sans-serif", backgroundColor: "transparent", padding: "10px" }}>
-                    <p style={{ margin: "0 0 16px 0" }}>
-                      Dear <a href={`mailto:${managerName.replace('@', '').replace(/ Sir/i, '').trim()}`} style={{color: "#0563C1", textDecoration: "none"}}>
-                        {managerName.replace(/ Sir/i, '')}
-                      </a>
-                      {/ Sir/i.test(managerName) ? ' Sir' : ''},
-                    </p>
-                    
-                    <p style={{ margin: "0 0 24px 0", lineHeight: "1.5" }}>
-                      Please find attached the Support Ticket Summary Report for {reportDate}, including the summary snapshot and detailed case-level status report.
-                    </p>
-
-                    <p style={{ margin: "0 0 16px 0", fontWeight: "bold", fontSize: "16px" }}>Daily Case Report {reportDate}</p>
-
-                    <table style={{ width: "100%", maxWidth: "650px", borderCollapse: "collapse", marginBottom: "24px", fontSize: "14px", textAlign: "left" }}>
-                      <thead>
-                        <tr style={{ borderBottom: "1px solid #cbd5e1" }}>
-                          <th style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>Ticket Status</th>
-                          <th style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold", textAlign: "center" }}>Count</th>
-                          <th style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold", textAlign: "right" }}>%</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>Tickets Raised</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center", fontWeight: "bold" }}>{reportData.total}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right", fontWeight: "bold" }}>{formatPercent(reportData.total, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Closed</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.closed}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.closed, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Waiting for User Information</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.waiting}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.waiting, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Open</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.open}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.open, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>In Progress</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.inProgress}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.inProgress, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Resolved - Pending Closure</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.pendingClosure}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.pendingClosure, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Internal Clarification</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.internal}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.internal, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Reopened Cases</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.reopened}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.reopened, reportData.total)}</td>
-                        </tr>
-                        <tr style={{ borderBottom: "1px solid #cbd5e1" }}>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Auto Closed</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center" }}>{reportData.autoClosed}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right" }}>{formatPercent(reportData.autoClosed, reportData.total)}</td>
-                        </tr>
-                        <tr>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>Total</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center", fontWeight: "bold" }}>{reportData.total}</td>
-                          <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right", fontWeight: "bold" }}>{formatPercent(reportData.total, reportData.total)}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-
-                    <p style={{ margin: "0 0 12px 0", fontWeight: "bold", fontSize: "15px" }}>KPI Snapshot</p>
-                    
-                    <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>Closure: <span style={{ fontWeight: "normal" }}>{reportData.closed} | {formatPercent(reportData.closed, reportData.total)}</span></p>
-                    <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>User Dependency: <span style={{ fontWeight: "normal" }}>{reportData.waiting} | {formatPercent(reportData.waiting, reportData.total)}</span></p>
-                    <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>Open: <span style={{ fontWeight: "normal" }}>{reportData.open} | {formatPercent(reportData.open, reportData.total)}</span></p>
-                    <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>In Progress: <span style={{ fontWeight: "normal" }}>{reportData.inProgress} | {formatPercent(reportData.inProgress, reportData.total)}</span></p>
-                    <p style={{ margin: "0 0 24px 0", fontWeight: "bold" }}>Pending Closure: <span style={{ fontWeight: "normal" }}>{reportData.pendingClosure} | {formatPercent(reportData.pendingClosure, reportData.total)}</span></p>
-
-                    {categoryBreakdownHtml && (
-                      <div style={{ marginTop: "24px", paddingTop: "16px", borderTop: "1px dashed #cbd5e1" }}>
-                        <p style={{ margin: "0 0 12px 0", fontWeight: "bold", fontSize: "16px" }}>
-                          Issue Category Breakdown
-                        </p>
-                        <div dangerouslySetInnerHTML={{ __html: categoryBreakdownHtml }} />
+                <>
+                  {/* Always keep email DOM rendered cleanly so Copy Email works from any preview tab */}
+                  <div className={outputPreviewMode === "email" ? "p-6 md:p-8 overflow-y-auto max-h-[800px] text-[15px] font-sans text-slate-800 dark:text-slate-300 select-text space-y-4" : "hidden"}>
+                    {/* Email Envelope Metadata Strip */}
+                    <div className="p-3.5 rounded-2xl bg-surface-recessed/60 dark:bg-[#07090e] border border-border/80 dark:border-white/[0.08] shadow-xs space-y-1.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider w-14 shrink-0">
+                            To:
+                          </span>
+                          <span className="font-bold text-sky-600 dark:text-sky-400 truncate">
+                            {resolvedRecipients.toEmail}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                          {preferences.statusReport.emailTableTheme === "salesforce-blue" ? "Salesforce Blue Table" : "Classic Table"}
+                        </span>
                       </div>
-                    )}
+                      {resolvedRecipients.ccDisplay && (
+                        <div className="flex items-start gap-2 pt-1 border-t border-border/50">
+                          <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider w-14 shrink-0 pt-0.5">
+                            CC:
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground break-all">
+                            {resolvedRecipients.ccDisplay}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2 pt-1 border-t border-border/50">
+                        <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider w-14 shrink-0">
+                          Subject:
+                        </span>
+                        <span className="font-semibold text-foreground">{statusEmailSubject}</span>
+                      </div>
+                    </div>
+
+                    <div id="email-report-content" style={{ fontFamily: "'Aptos', 'Aptos (Body)', Aptos, Calibri, Arial, sans-serif", backgroundColor: "transparent", padding: "10px" }}>
+                      <p style={{ margin: "0 0 16px 0" }}>
+                        Dear <a href={`mailto:${resolvedRecipients.toEmail}`} style={{color: "#0563C1", textDecoration: "none"}}>
+                          {resolvedRecipients.toDisplay}
+                        </a>
+                        {resolvedRecipients.hasSirSuffix ? " Sir" : ""},
+                      </p>
+                      
+                      <p style={{ margin: "0 0 24px 0", lineHeight: "1.5" }}>
+                        {interpolateReportTemplate(preferences.statusReport.openingLine, reportDate)}
+                      </p>
+
+                      <p style={{ margin: "0 0 16px 0", fontWeight: "bold", fontSize: "16px" }}>Daily Case Report {reportDate}</p>
+
+                      <table style={{ width: "100%", maxWidth: "650px", borderCollapse: "collapse", marginBottom: "24px", fontSize: "14px", textAlign: "left" }}>
+                        <thead>
+                          <tr
+                            style={{
+                              borderBottom: "1px solid #cbd5e1",
+                              backgroundColor: preferences.statusReport.emailTableTheme === "salesforce-blue" ? "#0176D3" : "transparent",
+                              color: preferences.statusReport.emailTableTheme === "salesforce-blue" ? "#FFFFFF" : "inherit",
+                            }}
+                          >
+                            <th style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>Ticket Status</th>
+                            <th style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold", textAlign: "center" }}>Count</th>
+                            <th style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold", textAlign: "right" }}>%</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {statusSummaryRows.map((row) => (
+                            <tr
+                              key={row.key}
+                              style={{
+                                borderBottom: row.key === "autoClosed" ? "1px solid #cbd5e1" : undefined,
+                                backgroundColor:
+                                  row.isSummaryRow && preferences.statusReport.emailTableTheme === "salesforce-blue"
+                                    ? "#e0f2fe"
+                                    : undefined,
+                                color:
+                                  row.isSummaryRow && preferences.statusReport.emailTableTheme === "salesforce-blue"
+                                    ? "#0f172a"
+                                    : undefined,
+                              }}
+                            >
+                              <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: row.isSummaryRow ? "bold" : "normal" }}>
+                                {row.label}
+                              </td>
+                              <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "center", fontWeight: row.isSummaryRow ? "bold" : "normal" }}>
+                                {row.count}
+                              </td>
+                              <td style={{ padding: "8px", border: "1px solid #cbd5e1", textAlign: "right", fontWeight: row.isSummaryRow ? "bold" : "normal" }}>
+                                {row.percentageLabel}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      {preferences.statusReport.includeKpiSnapshot && (
+                        <>
+                          <p style={{ margin: "0 0 12px 0", fontWeight: "bold", fontSize: "15px" }}>KPI Snapshot</p>
+                          
+                          <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>Closure: <span style={{ fontWeight: "normal" }}>{reportData.closed} | {formatPercent(reportData.closed, reportData.total)}</span></p>
+                          <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>User Dependency: <span style={{ fontWeight: "normal" }}>{reportData.waiting} | {formatPercent(reportData.waiting, reportData.total)}</span></p>
+                          <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>Open: <span style={{ fontWeight: "normal" }}>{reportData.open} | {formatPercent(reportData.open, reportData.total)}</span></p>
+                          <p style={{ margin: "0 0 4px 0", fontWeight: "bold" }}>In Progress: <span style={{ fontWeight: "normal" }}>{reportData.inProgress} | {formatPercent(reportData.inProgress, reportData.total)}</span></p>
+                          <p style={{ margin: "0 0 24px 0", fontWeight: "bold" }}>Pending Closure: <span style={{ fontWeight: "normal" }}>{reportData.pendingClosure} | {formatPercent(reportData.pendingClosure, reportData.total)}</span></p>
+                        </>
+                      )}
+
+                      {categoryBreakdownHtml && (
+                        <div style={{ marginTop: "24px", paddingTop: "16px", borderTop: "1px dashed #cbd5e1" }}>
+                          <p style={{ margin: "0 0 12px 0", fontWeight: "bold", fontSize: "16px" }}>
+                            Issue Category Breakdown
+                          </p>
+                          <div dangerouslySetInnerHTML={{ __html: categoryBreakdownHtml }} />
+                        </div>
+                      )}
+
+                      {preferences.statusReport.signatureText.trim() && (
+                        <div style={{ marginTop: "24px", whiteSpace: "pre-line", lineHeight: "1.5" }}>
+                          {preferences.statusReport.signatureText.trim()}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
+
+                  {outputPreviewMode === "summary-table" && (
+                    <div className="overflow-y-auto max-h-[800px]">
+                      <StatusSummaryTablePreview
+                        reportData={reportData}
+                        reportDate={reportDate}
+                        includeZeroStatusRows={preferences.statusReport.includeZeroStatusRows}
+                        emailTableTheme={preferences.statusReport.emailTableTheme}
+                        tableDensity={preferences.general.tableDensity}
+                        categoryBreakdownHtml={categoryBreakdownHtml}
+                      />
+                    </div>
+                  )}
+
+                  {outputPreviewMode === "merged-sheet" && (
+                    <div className="overflow-y-auto max-h-[800px]">
+                      <MergedSheetTablePreview
+                        mergedData={mergedData}
+                        rawInputRowCount={rawMergedRowCount}
+                        reportDate={reportDate}
+                        tableDensity={preferences.general.tableDensity}
+                        defaultPageSize={preferences.statusReport.mergedPreviewPageSize}
+                        showDuplicateStats={preferences.statusReport.showDuplicateStats}
+                        hasCategorySheet={Boolean(categoryRowsForExcel && categoryRowsForExcel.rows.length > 0)}
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </CardContent>
           </GlassSpotlightCard>
@@ -888,6 +1242,16 @@ export default function DailyReportGeneratorPage() {
       </motion.div>
       )}
       </AnimatePresence>
+
+      {/* DAILY REPORT PREFERENCES DRAWER */}
+      <DailyReportPreferencesDrawer
+        isOpen={isPreferencesOpen}
+        onClose={() => setIsPreferencesOpen(false)}
+        preferences={preferences}
+        onSavePreferences={handleSavePreferences}
+        onResetPreferences={handleResetPreferences}
+        initialSection={preferencesInitialSection}
+      />
 
       {/* UPDATE SOQL QUERY MODAL DIALOG */}
       {isMounted && editingKey && createPortal(

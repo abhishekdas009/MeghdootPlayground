@@ -58,6 +58,11 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
         actionLabel: "Wallpapers",
       },
       {
+        keys: ["Alt", "E"],
+        description: "Open Visual Ergonomics & Density Controls",
+        actionLabel: "Ergonomics",
+      },
+      {
         keys: ["?"],
         description: "Open this Keyboard Shortcuts Cheat Sheet",
         actionLabel: "Help",
