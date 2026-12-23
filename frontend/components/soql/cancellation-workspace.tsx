@@ -20,7 +20,10 @@ import {
   type NonNamoAlgo3Result,
   type ParsedFailedResult,
 } from "@/lib/cancellation-algo";
-import { type CancellationExecutionRow } from "@/lib/soql-generator-utils";
+import {
+  type CancellationBatchSyncStatus,
+  type CancellationExecutionRow,
+} from "@/lib/soql-generator-utils";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -28,6 +31,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Copy,
   Download,
   FileSpreadsheet,
@@ -53,6 +57,7 @@ type AccountCheckFilter =
 export function CancellationWorkspace({
   cancellationType,
   cancellationQueryBatches,
+  cancellationBatchSyncStatus,
   cancellationExecutionBatchIndex,
   setCancellationExecutionBatchIndex,
   cancellationExecutionInput,
@@ -100,6 +105,7 @@ export function CancellationWorkspace({
 }: {
   cancellationType: "CCO" | "NAMO" | "NON NAMO" | "Account Check";
   cancellationQueryBatches: string[];
+  cancellationBatchSyncStatus: CancellationBatchSyncStatus;
   cancellationExecutionBatchIndex: number;
   setCancellationExecutionBatchIndex: React.Dispatch<React.SetStateAction<number>>;
   cancellationExecutionInput: string;
@@ -147,6 +153,28 @@ export function CancellationWorkspace({
 }) {
   const isNamo = cancellationType === "NAMO";
   const isCco = cancellationType === "CCO";
+
+  const currentStep2BatchStatus = cancellationBatchSyncStatus.batches[cancellationExecutionBatchIndex];
+  const firstPendingBatchNumber = cancellationBatchSyncStatus.pendingBatchNumbers[0];
+  const pendingBatchesLabel = React.useMemo(() => {
+    const pending = cancellationBatchSyncStatus.pendingBatchNumbers;
+    if (pending.length === 0) return "";
+    const maxVisible = 6;
+    const shown = pending.slice(0, maxVisible).map((n) => `Batch ${n}`).join(", ");
+    return pending.length > maxVisible ? `${shown} +${pending.length - maxVisible} more` : shown;
+  }, [cancellationBatchSyncStatus.pendingBatchNumbers]);
+  const batchProgressPercent =
+    cancellationBatchSyncStatus.totalBatches > 0
+      ? Math.round((cancellationBatchSyncStatus.pastedBatchCount / cancellationBatchSyncStatus.totalBatches) * 100)
+      : 0;
+
+  const handleJumpToBatch = (batchNumber: number) => {
+    setCancellationExecutionBatchIndex(Math.max(0, batchNumber - 1));
+    const step2El = document.getElementById("soql-step-cancel-2");
+    if (step2El) {
+      step2El.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
 
   const copyTicketArray = (tickets: string[], label: string) => {
     const clean = tickets.filter(Boolean);
@@ -338,7 +366,37 @@ export function CancellationWorkspace({
               <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground">
                 {cancellationType === "Account Check" ? "Account Check SOQL Batches" : "Cancellation SOQL Batches"}
               </CardTitle>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {currentStep2BatchStatus && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider whitespace-nowrap",
+                      currentStep2BatchStatus.state === "complete"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : currentStep2BatchStatus.state === "partial"
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          : "border-slate-300/70 bg-slate-100/70 text-slate-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300"
+                    )}
+                    title={
+                      currentStep2BatchStatus.isPasted
+                        ? `Batch ${currentStep2BatchStatus.batchNumber} has ${currentStep2BatchStatus.matchedCount}/${currentStep2BatchStatus.uniqueTicketCount} tickets in Step 3`
+                        : `Batch ${currentStep2BatchStatus.batchNumber} results have not been pasted into Step 3 yet`
+                    }
+                  >
+                    {currentStep2BatchStatus.isPasted ? (
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <Circle className="h-3 w-3 shrink-0" />
+                    )}
+                    <span>
+                      {currentStep2BatchStatus.state === "complete"
+                        ? `B${currentStep2BatchStatus.batchNumber} Pasted`
+                        : currentStep2BatchStatus.state === "partial"
+                          ? `B${currentStep2BatchStatus.batchNumber} · ${currentStep2BatchStatus.matchedCount}/${currentStep2BatchStatus.uniqueTicketCount}`
+                          : `B${currentStep2BatchStatus.batchNumber} Pending`}
+                    </span>
+                  </span>
+                )}
                 <span className="font-black uppercase tracking-widest whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
                   {cancellationQueryBatches.length} BATCH{cancellationQueryBatches.length === 1 ? "" : "ES"}
                 </span>
@@ -376,7 +434,15 @@ export function CancellationWorkspace({
                   <ChevronLeft className="h-3.5 w-3.5" />
                   Prev
                 </Button>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                  {currentStep2BatchStatus?.isPasted && (
+                    <CheckCircle2
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0",
+                        currentStep2BatchStatus.state === "complete" ? "text-emerald-500" : "text-amber-500"
+                      )}
+                    />
+                  )}
                   Batch {cancellationExecutionBatchIndex + 1} of {cancellationQueryBatches.length}
                 </span>
                 <Button
@@ -411,10 +477,27 @@ export function CancellationWorkspace({
               <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground">
                 {cancellationType === "Account Check" ? "Account Check SOQL Results" : "Paste SOQL Result Batch"}
               </CardTitle>
-              <div className="flex items-center gap-2">
-                <span className="font-black uppercase tracking-widest whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
-                  {cancellationResultBatchCount} BATCH{cancellationResultBatchCount === 1 ? "" : "ES"}
-                </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {cancellationBatchSyncStatus.totalBatches > 0 ? (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-black uppercase tracking-widest whitespace-nowrap text-[10px]",
+                      cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                        ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : cancellationBatchSyncStatus.allBatchesPasted
+                          ? "border-sky-500/35 bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                          : cancellationBatchSyncStatus.pastedBatchCount > 0
+                            ? "border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "border-slate-300/70 bg-slate-100/70 text-slate-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400"
+                    )}
+                  >
+                    {cancellationBatchSyncStatus.pastedBatchCount}/{cancellationBatchSyncStatus.totalBatches} PASTED
+                  </span>
+                ) : (
+                  <span className="font-black uppercase tracking-widest whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
+                    {cancellationResultBatchCount} BATCH{cancellationResultBatchCount === 1 ? "" : "ES"}
+                  </span>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
@@ -441,6 +524,143 @@ export function CancellationWorkspace({
           </CardHeader>
 
           <CardContent className="p-6 pt-5 flex-1 flex flex-col min-h-0 gap-4 relative z-10">
+            {cancellationBatchSyncStatus.totalBatches > 0 && (
+              <div
+                className={cn(
+                  "rounded-2xl border p-3 space-y-2.5 text-xs transition-colors",
+                  cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                    ? "border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-900 dark:text-emerald-200"
+                    : cancellationBatchSyncStatus.allBatchesPasted
+                      ? "border-sky-500/30 bg-sky-500/[0.08] text-sky-900 dark:text-sky-200"
+                      : "border-amber-500/30 bg-amber-500/[0.08] text-amber-900 dark:text-amber-200"
+                )}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {cancellationBatchSyncStatus.allBatchesPasted ? (
+                      <CheckCircle2
+                        className={cn(
+                          "h-4 w-4 shrink-0",
+                          cancellationBatchSyncStatus.allTicketsPresent ? "text-emerald-500" : "text-sky-500"
+                        )}
+                      />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                    )}
+                    <div className="min-w-0 leading-snug">
+                      {cancellationBatchSyncStatus.pendingBatchCount > 0 ? (
+                        <span className="font-bold text-[11px]">
+                          {cancellationBatchSyncStatus.pendingBatchCount} batch
+                          {cancellationBatchSyncStatus.pendingBatchCount === 1 ? "" : "es"} left to paste
+                          <span className="font-semibold opacity-85"> ({pendingBatchesLabel})</span>
+                        </span>
+                      ) : cancellationBatchSyncStatus.allTicketsPresent ? (
+                        <span className="font-bold text-[11px]">
+                          All {cancellationBatchSyncStatus.totalBatches} batch
+                          {cancellationBatchSyncStatus.totalBatches === 1 ? "" : "es"} pasted ·{" "}
+                          {cancellationBatchSyncStatus.totalMatchedUniqueTickets}/
+                          {cancellationBatchSyncStatus.totalUniqueTicketsInBatches} tickets present
+                        </span>
+                      ) : (
+                        <span className="font-bold text-[11px]">
+                          All {cancellationBatchSyncStatus.totalBatches} batch
+                          {cancellationBatchSyncStatus.totalBatches === 1 ? "" : "es"} pasted ·{" "}
+                          {cancellationBatchSyncStatus.totalMatchedUniqueTickets}/
+                          {cancellationBatchSyncStatus.totalUniqueTicketsInBatches} tickets present (
+                          {cancellationBatchSyncStatus.totalMissingUniqueTickets} missing)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {firstPendingBatchNumber !== undefined ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleJumpToBatch(firstPendingBatchNumber)}
+                        className="h-6 px-2 text-[10px] font-bold border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-100 rounded-md cursor-pointer"
+                        title={`Show Batch ${firstPendingBatchNumber} in Step 2`}
+                      >
+                        Open Batch {firstPendingBatchNumber}
+                      </Button>
+                    ) : (
+                      <span className="text-[10px] font-mono font-black uppercase tracking-wider opacity-85">
+                        {batchProgressPercent}%
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all duration-300",
+                      cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                        ? "bg-emerald-500"
+                        : cancellationBatchSyncStatus.allBatchesPasted
+                          ? "bg-sky-500"
+                          : "bg-amber-500"
+                    )}
+                    style={{ width: `${batchProgressPercent}%` }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 max-h-[116px] overflow-y-auto pr-0.5">
+                  {cancellationBatchSyncStatus.batches.map((batch) => {
+                    const isActiveStep2Batch = cancellationExecutionBatchIndex === batch.batchNumber - 1;
+                    const tooltip =
+                      batch.state === "complete"
+                        ? `Batch ${batch.batchNumber} pasted: ${batch.matchedCount}/${batch.uniqueTicketCount} tickets found. Click to view in Step 2.`
+                        : batch.state === "partial"
+                          ? `Batch ${batch.batchNumber} pasted: ${batch.matchedCount}/${batch.uniqueTicketCount} tickets found (${batch.missingCount} missing in Step 3). Click to view in Step 2.`
+                          : batch.matchedOnlyBySharedTickets
+                            ? `Batch ${batch.batchNumber} not pasted yet: only duplicate tickets shared with another batch matched (${batch.matchedCount}/${batch.uniqueTicketCount}). Click to view in Step 2.`
+                            : `Batch ${batch.batchNumber} left to paste (0/${batch.uniqueTicketCount} unique tickets found in Step 3). Click to view in Step 2.`;
+
+                    return (
+                      <button
+                        key={`step3-batch-status-${batch.batchNumber}`}
+                        type="button"
+                        onClick={() => handleJumpToBatch(batch.batchNumber)}
+                        title={tooltip}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer select-none",
+                          batch.state === "complete"
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-200"
+                            : batch.state === "partial"
+                              ? "border-amber-500/40 bg-amber-500/15 text-amber-900 hover:bg-amber-500/25 dark:text-amber-200"
+                              : "border-dashed border-slate-400/60 bg-white/50 text-slate-700 hover:border-amber-500/60 hover:bg-amber-500/10 dark:border-white/20 dark:bg-white/[0.04] dark:text-slate-300",
+                          isActiveStep2Batch && "ring-2 ring-sky-400/70 ring-offset-1 ring-offset-transparent"
+                        )}
+                      >
+                        {batch.isPasted ? (
+                          <CheckCircle2
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0",
+                              batch.state === "complete"
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-amber-600 dark:text-amber-400"
+                            )}
+                          />
+                        ) : (
+                          <Circle className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                        )}
+                        <span>Batch {batch.batchNumber}</span>
+                        <span className="font-mono text-[10px] opacity-80">
+                          {batch.isPasted
+                            ? `${batch.matchedCount}/${batch.uniqueTicketCount}`
+                            : batch.matchedOnlyBySharedTickets
+                              ? "dup only"
+                              : `0/${batch.uniqueTicketCount}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="relative flex-1 flex flex-col min-h-[220px]">
               <AnimatedStepPlaceholder
                 text="Paste Salesforce SOQL result here..."

@@ -137,6 +137,52 @@ export const CHILD_DETAILS_PARENT_TARGET_RECORD_TYPE_ID = "012Ny0000003SvrIAE";
 export const SOQL_BATCH_SIZE = 400;
 export const CANCELLATION_BATCH_SIZE = 400;
 
+export interface CancellationBatchDescriptor {
+  batchNumber: number;
+  tickets: string[];
+  query: string;
+}
+
+export type CancellationBatchPasteState = "complete" | "partial" | "pending";
+
+export interface CancellationBatchStatusItem {
+  batchNumber: number;
+  query: string;
+  ticketCount: number;
+  uniqueTicketCount: number;
+  matchedCount: number;
+  missingCount: number;
+  missingTickets: string[];
+  exclusiveTicketCount: number;
+  exclusiveMatchedCount: number;
+  coveragePercent: number;
+  isPasted: boolean;
+  state: CancellationBatchPasteState;
+  matchedOnlyBySharedTickets: boolean;
+}
+
+export interface CancellationBatchSyncStatus {
+  totalBatches: number;
+  pastedBatchCount: number;
+  completeBatchCount: number;
+  partialBatchCount: number;
+  pendingBatchCount: number;
+  pastedBatchNumbers: number[];
+  pendingBatchNumbers: number[];
+  allBatchesPasted: boolean;
+  allTicketsPresent: boolean;
+  totalUniqueTicketsInBatches: number;
+  totalMatchedUniqueTickets: number;
+  totalMissingUniqueTickets: number;
+  batches: CancellationBatchStatusItem[];
+}
+
+export const CANCELLATION_BATCH_SELECT_BASE =
+  "SELECT Id, Ticket_Number_Read_Only__c, ParentWorkOrderId, ParentWorkOrder.Ticket_Number_Read_Only__c, Is_Approval_Sent__c, Is_MR_Created__c, Account.Group__c, FGR_Approved_Reject_For_CRBF__c, AssetId, Status";
+
+export const CANCELLATION_BATCH_SELECT_WITH_ACCOUNT_NAME =
+  "SELECT Id, Ticket_Number_Read_Only__c, ParentWorkOrderId, ParentWorkOrder.Ticket_Number_Read_Only__c, Is_Approval_Sent__c, Is_MR_Created__c, Account.Group__c, Account.Name, FGR_Approved_Reject_For_CRBF__c, AssetId, Status";
+
 export const CANCELLATION_QUERY_TEMPLATE = `SELECT Id, Ticket_Number_Read_Only__c, Status
 FROM WorkOrder
 WHERE Status != 'Completed' AND Ticket_Number_Read_Only__c IN (
@@ -369,6 +415,160 @@ export function escapeSOQLString(value: string): string {
 
 export function formatSOQLValues(values: string[]): string {
   return values.map((value) => "    '" + escapeSOQLString(value) + "'").join(",\n");
+}
+
+export function buildCancellationSOQLBatchDescriptors(
+  ticketsToQuery: string[],
+  batchSize: number,
+  includeAccountName = false
+): CancellationBatchDescriptor[] {
+  if (ticketsToQuery.length === 0) return [];
+  const selectClause = includeAccountName
+    ? CANCELLATION_BATCH_SELECT_WITH_ACCOUNT_NAME
+    : CANCELLATION_BATCH_SELECT_BASE;
+  const descriptors: CancellationBatchDescriptor[] = [];
+  const size = Math.max(10, Math.min(2000, Number(batchSize) || CANCELLATION_BATCH_SIZE));
+
+  for (let i = 0; i < ticketsToQuery.length; i += size) {
+    const slice = ticketsToQuery.slice(i, i + size);
+    const formatted = slice.map((t) => `'${escapeSOQLString(t)}'`).join(",\n  ");
+    descriptors.push({
+      batchNumber: descriptors.length + 1,
+      tickets: slice,
+      query: `${selectClause}\nFROM WorkOrder\nWHERE Ticket_Number_Read_Only__c IN (\n  ${formatted}\n)`,
+    });
+  }
+
+  return descriptors;
+}
+
+export function computeCancellationBatchSyncStatus(
+  batchDescriptors: CancellationBatchDescriptor[],
+  step3PresentTicketKeys: Set<string>
+): CancellationBatchSyncStatus {
+  if (batchDescriptors.length === 0) {
+    return {
+      totalBatches: 0,
+      pastedBatchCount: 0,
+      completeBatchCount: 0,
+      partialBatchCount: 0,
+      pendingBatchCount: 0,
+      pastedBatchNumbers: [],
+      pendingBatchNumbers: [],
+      allBatchesPasted: false,
+      allTicketsPresent: false,
+      totalUniqueTicketsInBatches: 0,
+      totalMatchedUniqueTickets: 0,
+      totalMissingUniqueTickets: 0,
+      batches: [],
+    };
+  }
+
+  // Track in how many distinct batches each unique ticket key appears so a
+  // duplicate ticket pasted from Batch 1 does not falsely mark Batch 2 pasted.
+  const perBatchUnique = batchDescriptors.map((batch) =>
+    Array.from(new Set(batch.tickets.map(cleanTicket).filter(Boolean)))
+  );
+  const ticketBatchOccurrences = new Map<string, number>();
+  for (const uniqueTickets of perBatchUnique) {
+    for (const key of uniqueTickets) {
+      ticketBatchOccurrences.set(key, (ticketBatchOccurrences.get(key) || 0) + 1);
+    }
+  }
+
+  const allUniqueTicketKeys = Array.from(ticketBatchOccurrences.keys());
+  let totalMatchedUniqueTickets = 0;
+  for (const key of allUniqueTicketKeys) {
+    if (step3PresentTicketKeys.has(key)) {
+      totalMatchedUniqueTickets += 1;
+    }
+  }
+
+  const pastedBatchNumbers: number[] = [];
+  const pendingBatchNumbers: number[] = [];
+  let completeBatchCount = 0;
+  let partialBatchCount = 0;
+
+  const batches: CancellationBatchStatusItem[] = batchDescriptors.map((batch, idx) => {
+    const uniqueTickets = perBatchUnique[idx] ?? [];
+    const exclusiveTickets = uniqueTickets.filter((key) => (ticketBatchOccurrences.get(key) || 0) === 1);
+
+    let matchedCount = 0;
+    let exclusiveMatchedCount = 0;
+    const missingTickets: string[] = [];
+
+    for (const key of uniqueTickets) {
+      if (step3PresentTicketKeys.has(key)) {
+        matchedCount += 1;
+        if ((ticketBatchOccurrences.get(key) || 0) === 1) {
+          exclusiveMatchedCount += 1;
+        }
+      } else {
+        missingTickets.push(key);
+      }
+    }
+
+    const uniqueTicketCount = uniqueTickets.length;
+    const missingCount = missingTickets.length;
+    const exclusiveTicketCount = exclusiveTickets.length;
+    const coveragePercent = uniqueTicketCount > 0 ? Math.round((matchedCount / uniqueTicketCount) * 100) : 0;
+    const matchedOnlyBySharedTickets = matchedCount > 0 && exclusiveTicketCount > 0 && exclusiveMatchedCount === 0;
+
+    const isPasted =
+      uniqueTicketCount > 0 &&
+      (exclusiveTicketCount > 0 ? exclusiveMatchedCount > 0 : matchedCount === uniqueTicketCount);
+
+    let state: CancellationBatchPasteState = "pending";
+    if (isPasted) {
+      if (missingCount === 0) {
+        state = "complete";
+        completeBatchCount += 1;
+      } else {
+        state = "partial";
+        partialBatchCount += 1;
+      }
+      pastedBatchNumbers.push(batch.batchNumber);
+    } else {
+      pendingBatchNumbers.push(batch.batchNumber);
+    }
+
+    return {
+      batchNumber: batch.batchNumber,
+      query: batch.query,
+      ticketCount: batch.tickets.length,
+      uniqueTicketCount,
+      matchedCount,
+      missingCount,
+      missingTickets,
+      exclusiveTicketCount,
+      exclusiveMatchedCount,
+      coveragePercent,
+      isPasted,
+      state,
+      matchedOnlyBySharedTickets,
+    };
+  });
+
+  const totalUniqueTicketsInBatches = allUniqueTicketKeys.length;
+  const totalMissingUniqueTickets = Math.max(0, totalUniqueTicketsInBatches - totalMatchedUniqueTickets);
+  const pastedBatchCount = pastedBatchNumbers.length;
+  const pendingBatchCount = pendingBatchNumbers.length;
+
+  return {
+    totalBatches: batchDescriptors.length,
+    pastedBatchCount,
+    completeBatchCount,
+    partialBatchCount,
+    pendingBatchCount,
+    pastedBatchNumbers,
+    pendingBatchNumbers,
+    allBatchesPasted: batchDescriptors.length > 0 && pendingBatchCount === 0,
+    allTicketsPresent: batchDescriptors.length > 0 && totalMissingUniqueTickets === 0,
+    totalUniqueTicketsInBatches,
+    totalMatchedUniqueTickets,
+    totalMissingUniqueTickets,
+    batches,
+  };
 }
 
 export function buildChildDetailsParentSOQL(componentIds: string[]): string {
