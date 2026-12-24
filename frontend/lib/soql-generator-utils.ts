@@ -1394,6 +1394,37 @@ export function inspectCancellationStoredData(storedText: string): {
   };
 }
 
+function extractTrimmedRawHeaders(line: string): string[] {
+  const cells = splitBatchRowCells(line).map((c) => c.trim());
+  while (cells.length > 0 && !cells[cells.length - 1]) {
+    cells.pop();
+  }
+  return cells;
+}
+
+function alignBatchRowToTargetHeaders(
+  line: string,
+  sourceHeaders: string[],
+  targetHeaders: string[]
+): string {
+  const cells = splitBatchRowCells(line);
+  const aligned = new Array<string>(targetHeaders.length).fill("");
+  const targetIndexByName = new Map<string, number>();
+  targetHeaders.forEach((h, idx) => {
+    if (h && !targetIndexByName.has(h)) {
+      targetIndexByName.set(h, idx);
+    }
+  });
+  sourceHeaders.forEach((h, idx) => {
+    if (!h) return;
+    const targetIdx = targetIndexByName.get(h);
+    if (targetIdx !== undefined && idx < cells.length) {
+      aligned[targetIdx] = cells[idx] ?? "";
+    }
+  });
+  return aligned.join("\t");
+}
+
 export function mergeCancellationBatchPaste(
   existingStoredData: string,
   incomingBatchText: string
@@ -1410,13 +1441,17 @@ export function mergeCancellationBatchPaste(
 
   let headerLine: string | null = null;
   let headerSignature: string | null = null;
+  let targetHeaderLabels: string[] = [];
+  let targetHeaders: string[] = [];
   const existingRecordLines: string[] = [];
 
   for (let i = 0; i < existingLines.length; i++) {
     const line = existingLines[i]!;
     if (i === 0 && isCancellationBatchHeaderLine(line)) {
-      headerLine = line;
-      headerSignature = computeHeaderSignature(line);
+      headerLine = line.replace(/\t+$/, "");
+      headerSignature = computeHeaderSignature(headerLine);
+      targetHeaderLabels = extractTrimmedRawHeaders(headerLine);
+      targetHeaders = targetHeaderLabels.map((c) => cleanHeader(c));
       continue;
     }
     if (headerLine && isCancellationBatchHeaderLine(line, headerSignature)) {
@@ -1440,6 +1475,7 @@ export function mergeCancellationBatchPaste(
   let headerRepeatedAndRemoved = false;
   let addedRecordCount = 0;
   let duplicateRecordCount = 0;
+  let activeIncomingHeaders: string[] | null = null;
 
   for (let i = 0; i < incomingLines.length; i++) {
     const line = incomingLines[i]!;
@@ -1447,21 +1483,52 @@ export function mergeCancellationBatchPaste(
       if (!headerLine) {
         headerLine = line.replace(/\t+$/, "");
         headerSignature = computeHeaderSignature(headerLine);
+        targetHeaderLabels = extractTrimmedRawHeaders(headerLine);
+        targetHeaders = targetHeaderLabels.map((c) => cleanHeader(c));
         idColIndex = detectIdColumnIndex(headerLine);
+        activeIncomingHeaders = null;
       } else {
         headerRepeatedAndRemoved = true;
+        const incomingRawLabels = extractTrimmedRawHeaders(line);
+        const incomingNormHeaders = incomingRawLabels.map((c) => cleanHeader(c));
+        const incomingSig = incomingNormHeaders.join("|");
+
+        if (incomingSig && incomingSig !== headerSignature) {
+          // Append any columns introduced by this batch (e.g. ParentWorkOrder.Ticket_Number_Read_Only__c)
+          // at the end so existing rows keep their indices and no new column data is ever dropped.
+          let appendedNewColumn = false;
+          incomingNormHeaders.forEach((norm, idx) => {
+            if (!norm || targetHeaders.includes(norm)) return;
+            targetHeaders.push(norm);
+            targetHeaderLabels.push(incomingRawLabels[idx] || norm);
+            appendedNewColumn = true;
+          });
+          if (appendedNewColumn) {
+            headerLine = targetHeaderLabels.join("\t");
+            headerSignature = targetHeaders.join("|");
+            idColIndex = detectIdColumnIndex(headerLine);
+          }
+          activeIncomingHeaders = incomingNormHeaders;
+        } else {
+          activeIncomingHeaders = null;
+        }
       }
       continue;
     }
 
-    const key = getCancellationRecordKey(line, idColIndex);
+    const normalizedLine =
+      activeIncomingHeaders && targetHeaders.length > 0
+        ? alignBatchRowToTargetHeaders(line, activeIncomingHeaders, targetHeaders)
+        : line;
+
+    const key = getCancellationRecordKey(normalizedLine, idColIndex);
     if (seenKeys.has(key)) {
       duplicateRecordCount += 1;
       continue;
     }
 
     seenKeys.add(key);
-    finalRecords.push(line);
+    finalRecords.push(normalizedLine);
     addedRecordCount += 1;
   }
 

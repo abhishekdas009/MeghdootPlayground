@@ -1459,6 +1459,25 @@ function parseBooleanFlag(value?: string | null): boolean {
   return v === "true" || v === "1" || v === "yes";
 }
 
+/**
+ * Detects when FGR_Approved_Reject_For_CRBF__c indicates an active pending approval/lock.
+ * Treats values like "Pending", "Pending Approval", or "Approval Pending" as record-locked.
+ */
+export function isFgrPendingValue(fgr?: string | null): boolean {
+  if (!fgr) return false;
+  const clean = String(fgr)
+    .replace(/['"\s\u00A0\u200B\uFEFF]+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!clean || clean.includes("not pending")) return false;
+  return (
+    clean === "pending" ||
+    clean === "pending approval" ||
+    clean === "approval pending" ||
+    (clean.includes("pending") && !clean.includes("approved") && !clean.includes("rejected"))
+  );
+}
+
 function collectTerminalParentKeys(
   rows: { ticket?: string; id?: string; status?: string }[]
 ): Set<string> {
@@ -2034,15 +2053,19 @@ export function processAlgo2NamoClassification(
     let isEligible = false;
     let skipReason: string | undefined = undefined;
 
-    const isLocked =
+    const isFgrPending = isFgrPendingValue(fgr);
+    const isEntityLocked =
       isEntityLockedError(status) ||
       isEntityLockedError(line) ||
-      rawTokens.some(isEntityLockedError) ||
-      isApprovalSent;
+      rawTokens.some(isEntityLockedError);
+    const isLocked = isEntityLocked || isApprovalSent || isFgrPending;
 
     if (isLocked || isApprovalSent) {
       isEligible = false;
-      skipReason = "Approval Pending (Record Locked in Salesforce)";
+      skipReason =
+        isFgrPending && !isEntityLocked && !isApprovalSent
+          ? "Approval Pending (Record Locked - FGR Pending)"
+          : "Approval Pending (Record Locked in Salesforce)";
     } else if (isMrCreated) {
       isEligible = false;
       skipReason = "MR Raised (Material Request Created / Is_MR_Created is true)";
@@ -2252,7 +2275,8 @@ export function processAlgo2NamoClassification(
       const exceptionSections = buildStandardExceptionSections({
         mrTickets: mrCreatedTickets.map((t) => t.ticket),
         parentRows: parentWorkOrderTickets,
-        approvalSentTickets: approvalPendingTickets.map((t) => t.ticket),
+        lockedTickets: approvalPendingTickets.filter((t) => t.isLocked).map((t) => t.ticket),
+        approvalSentTickets: approvalPendingTickets.filter((t) => !t.isLocked).map((t) => t.ticket),
         oppositeGroup: {
           label: "NON-NAMO",
           tickets: nonNamoTickets.map((t) => t.ticket),
@@ -2656,15 +2680,19 @@ export function processAlgo3NonNamoClassification(
     let isEligible = false;
     let skipReason: string | undefined = undefined;
 
-    const isLocked =
+    const isFgrPending = isFgrPendingValue(fgr);
+    const isEntityLocked =
       isEntityLockedError(status) ||
       isEntityLockedError(line) ||
-      rawTokens.some(isEntityLockedError) ||
-      isApprovalSent;
+      rawTokens.some(isEntityLockedError);
+    const isLocked = isEntityLocked || isApprovalSent || isFgrPending;
 
     if (isLocked || isApprovalSent) {
       isEligible = false;
-      skipReason = "Approval Pending (Record Locked in Salesforce)";
+      skipReason =
+        isFgrPending && !isEntityLocked && !isApprovalSent
+          ? "Approval Pending (Record Locked - FGR Pending)"
+          : "Approval Pending (Record Locked in Salesforce)";
     } else if (isMrCreated) {
       isEligible = false;
       skipReason = "MR Raised (Material Request Created / Is_MR_Created is true)";
@@ -2848,7 +2876,8 @@ export function processAlgo3NonNamoClassification(
       const exceptionSections = buildStandardExceptionSections({
         mrTickets: mrCreatedTickets.map((t) => t.ticket),
         parentRows: parentWorkOrderTickets,
-        approvalSentTickets: approvalPendingTickets.map((t) => t.ticket),
+        lockedTickets: approvalPendingTickets.filter((t) => t.isLocked).map((t) => t.ticket),
+        approvalSentTickets: approvalPendingTickets.filter((t) => !t.isLocked).map((t) => t.ticket),
         oppositeGroup: {
           label: "NAMO",
           tickets: namoTickets.map((t) => t.ticket),
@@ -3213,10 +3242,12 @@ export function processAlgo1CcoStep3Classification(
     let isEligible = false;
     let skipReason: string | undefined = undefined;
 
-    const isLocked =
+    const isFgrPending = isFgrPendingValue(fgr);
+    const isEntityLocked =
       isEntityLockedError(status) ||
       isEntityLockedError(line) ||
       rawTokens.some(isEntityLockedError);
+    const isLocked = isEntityLocked || isFgrPending;
 
     if (isAutoPms) {
       isEligible = false;
@@ -3224,7 +3255,9 @@ export function processAlgo1CcoStep3Classification(
     } else if (isLocked || isApprovalSent) {
       isEligible = false;
       skipReason = isLocked
-        ? "Approval Pending (Record Locked in Salesforce)"
+        ? isFgrPending && !isEntityLocked
+          ? "Approval Pending (Record Locked - FGR Pending)"
+          : "Approval Pending (Record Locked in Salesforce)"
         : "Approval Pending (Is_Approval_Sent is true)";
     } else if (isMrCreated) {
       isEligible = false;
@@ -3268,7 +3301,7 @@ export function processAlgo1CcoStep3Classification(
       isEligibleForCancellation: isEligible,
       isAutoPms,
       skipReason,
-      isApprovalSent,
+      isApprovalSent: isApprovalSent || isFgrPending,
       isMrCreated,
       isLocked,
     });
@@ -3625,14 +3658,17 @@ export function processAccountCheckClassification(
     const isParent = !isChild;
     const isPms = ticket ? ticket.toUpperCase().startsWith("A") : false;
 
+    const isFgrPending = isFgrPendingValue(fgr);
+    const isApprovalSentEffective = isApprovalSent || isFgrPending;
+
     records.push({
       id,
       ticket,
       parentId: isChild ? (parentLink.parentWorkOrderId || "") : "",
       parentTicket: isChild ? (parentLink.parentTicket || "") : "",
-      isApprovalSent,
+      isApprovalSent: isApprovalSentEffective,
       isMrCreated,
-      isLocked: isApprovalSent || isEntityLockedError(status),
+      isLocked: isApprovalSentEffective || isEntityLockedError(status),
       accountGroup: accountGroupCategory === "UNCLASSIFIED" ? normalizedGroup : (accountGroup.trim() || normalizedGroup),
       accountGroupCategory,
       fgr,
@@ -3946,6 +3982,7 @@ function buildAccountCheckExecutionSummary(
     .filter(
       (r) =>
         r.isLocked ||
+        isFgrPendingValue(r.fgr) ||
         isEntityLockedError(r.status) ||
         r.status?.toLowerCase().includes("locked")
     )
@@ -3978,6 +4015,7 @@ function buildAccountCheckExecutionSummary(
     if (row) {
       if (
         row.isLocked ||
+        isFgrPendingValue(row.fgr) ||
         isEntityLockedError(row.status) ||
         row.status?.toLowerCase().includes("locked")
       ) {
@@ -4050,11 +4088,14 @@ function buildAccountCheckExecutionSummary(
     }
   }
   for (const t of cleanedFailedTickets) {
-    uncancelledSet.add(t);
+    const r = allRows.find((row) => row.ticket === t);
+    if (!r || (r.isPms && r.accountGroupCategory === mode)) {
+      uncancelledSet.add(t);
+    }
   }
   for (const t of recordLockedTickets) {
     const r = allRows.find((row) => row.ticket === t);
-    if (!r || r.accountGroupCategory === mode) {
+    if (!r || (r.isPms && r.accountGroupCategory === mode)) {
       uncancelledSet.add(t);
     }
   }
@@ -4298,7 +4339,10 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     if (namoCanceled.length > 0) summaryRows.push({ label: "Already Canceled", count: namoCanceled.length });
     if (namoCompleted.length > 0) summaryRows.push({ label: "Already Completed", count: namoCompleted.length });
 
-    const lockedSet = new Set(lockedTickets);
+    const lockedSet = new Set([
+      ...lockedTickets,
+      ...namoResult.approvalPendingTickets.filter((t) => t.isLocked).map((t) => t.ticket),
+    ]);
     const exceptionSections = buildStandardExceptionSections({
       mrTickets: (namoResult.mrCreatedTickets || []).map((t) => t.ticket),
       parentRows: namoResult.parentWorkOrderTickets || [],
@@ -4410,7 +4454,10 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     if (nonNamoCompleted.length > 0) summaryRows.push({ label: "Already Completed", count: nonNamoCompleted.length });
     if (nonNamoResult.unclassifiedTickets.length > 0) summaryRows.push({ label: "Unclassified / Blank Group", count: nonNamoResult.unclassifiedTickets.length });
 
-    const lockedSet = new Set(lockedTickets);
+    const lockedSet = new Set([
+      ...lockedTickets,
+      ...nonNamoResult.approvalPendingTickets.filter((t) => t.isLocked).map((t) => t.ticket),
+    ]);
     const exceptionSections = buildStandardExceptionSections({
       mrTickets: (nonNamoResult.mrCreatedTickets || []).map((t) => t.ticket),
       parentRows: nonNamoResult.parentWorkOrderTickets || [],
