@@ -23,12 +23,14 @@ import {
 import {
   inspectCancellationStoredData,
   type CancellationBatchPasteEntry,
+  type CancellationBatchSyncStatus,
   type CancellationExecutionRow,
 } from "@/lib/soql-generator-utils";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -61,6 +63,7 @@ type AccountCheckFilter =
 export function CancellationWorkspace({
   cancellationType,
   cancellationQueryBatches,
+  cancellationBatchSyncStatus,
   cancellationExecutionBatchIndex,
   setCancellationExecutionBatchIndex,
   cancellationExecutionInput,
@@ -110,6 +113,7 @@ export function CancellationWorkspace({
 }: {
   cancellationType: "CCO" | "NAMO" | "NON NAMO" | "Account Check";
   cancellationQueryBatches: string[];
+  cancellationBatchSyncStatus: CancellationBatchSyncStatus;
   cancellationExecutionBatchIndex: number;
   setCancellationExecutionBatchIndex: React.Dispatch<React.SetStateAction<number>>;
   cancellationExecutionInput: string;
@@ -167,6 +171,37 @@ export function CancellationWorkspace({
     () => inspectCancellationStoredData(cancellationExecutionInput),
     [cancellationExecutionInput]
   );
+
+  const currentStep2BatchStatus = cancellationBatchSyncStatus.batches[cancellationExecutionBatchIndex];
+  const firstPendingBatchNumber = cancellationBatchSyncStatus.pendingBatchNumbers[0];
+  const hasStartedPasting =
+    cancellationBatchSyncStatus.pastedBatchCount > 0 || Boolean(cancellationExecutionInput.trim());
+  const lastPastedBatchNumber =
+    cancellationBatchSyncStatus.pastedBatchNumbers.length > 0
+      ? Math.max(...cancellationBatchSyncStatus.pastedBatchNumbers)
+      : 0;
+  const isCurrentStep2BatchMissing =
+    hasStartedPasting && Boolean(currentStep2BatchStatus && !currentStep2BatchStatus.isPasted);
+  const batchProgressPercent =
+    cancellationBatchSyncStatus.totalBatches > 0
+      ? Math.round((cancellationBatchSyncStatus.pastedBatchCount / cancellationBatchSyncStatus.totalBatches) * 100)
+      : 0;
+  const batchGridClass =
+    cancellationBatchSyncStatus.totalBatches === 1
+      ? "grid-cols-1"
+      : cancellationBatchSyncStatus.totalBatches === 2
+        ? "grid-cols-2"
+        : cancellationBatchSyncStatus.totalBatches === 3
+          ? "grid-cols-3"
+          : "grid-cols-2 sm:grid-cols-4";
+
+  const handleJumpToBatch = (batchNumber: number) => {
+    setCancellationExecutionBatchIndex(Math.max(0, batchNumber - 1));
+    const step2El = document.getElementById("soql-step-cancel-2");
+    if (step2El) {
+      step2El.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
 
   const copyTicketArray = (tickets: string[], label: string) => {
     const clean = tickets.filter(Boolean);
@@ -346,7 +381,7 @@ export function CancellationWorkspace({
 
   return (
     <>
-      <motion.div id="soql-step-cancel-2" variants={cardItemVariants} className="h-full flex flex-col">
+      <motion.div id="soql-step-cancel-2" variants={cardItemVariants} className="min-w-0 h-full flex flex-col">
         <Card className="overflow-hidden rounded-3xl border border-slate-200/50 bg-white/20 shadow-none backdrop-blur-md dark:backdrop-blur-sm dark:border-white/[0.1] dark:bg-white/[0.02] dark:shadow-[0_0_50px_-12px_rgba(59,130,246,0.15),inset_0_0_20px_rgba(255,255,255,0.03)] h-full flex flex-col transition-all duration-300 group relative">
           <div className="absolute top-2 left-4 md:top-3 md:left-5 pointer-events-none select-none z-0 overflow-hidden opacity-90 transition-all duration-700 ease-out group-hover:translate-x-3 group-hover:scale-105 group-hover:opacity-100 origin-left">
             <span className="insight-table-watermark whitespace-nowrap text-[45px] md:text-[55px] lg:text-[65px] leading-[0.8] font-black tracking-tighter">
@@ -358,7 +393,47 @@ export function CancellationWorkspace({
               <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground">
                 {cancellationType === "Account Check" ? "Account Check SOQL Batches" : "Cancellation SOQL Batches"}
               </CardTitle>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {currentStep2BatchStatus && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider whitespace-nowrap backdrop-blur-sm transition-colors",
+                      currentStep2BatchStatus.state === "complete"
+                        ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-[0_0_12px_-4px_rgba(16,185,129,0.5)]"
+                        : currentStep2BatchStatus.state === "partial"
+                          ? "border-amber-400/35 bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-[0_0_12px_-4px_rgba(245,158,11,0.45)]"
+                          : isCurrentStep2BatchMissing
+                            ? "batch-missing-blink text-rose-700 dark:text-rose-200"
+                            : "border-sky-400/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                    )}
+                    title={
+                      currentStep2BatchStatus.isPasted
+                        ? `Batch ${currentStep2BatchStatus.batchNumber} verified against Step 2: ${currentStep2BatchStatus.matchedCount}/${currentStep2BatchStatus.uniqueTicketCount} tickets present in Step 3`
+                        : isCurrentStep2BatchMissing
+                          ? `Batch ${currentStep2BatchStatus.batchNumber} is missing from Step 3 — paste its results to verify`
+                          : `Batch ${currentStep2BatchStatus.batchNumber} results have not been pasted into Step 3 yet`
+                    }
+                  >
+                    {currentStep2BatchStatus.state === "complete" ? (
+                      <Check className="h-3 w-3 shrink-0 stroke-[3]" />
+                    ) : currentStep2BatchStatus.state === "partial" ? (
+                      <Check className="h-3 w-3 shrink-0 stroke-[3]" />
+                    ) : isCurrentStep2BatchMissing ? (
+                      <span className="batch-missing-dot h-1.5 w-1.5 rounded-full bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.95)] shrink-0" />
+                    ) : (
+                      <span className="h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)] shrink-0" />
+                    )}
+                    <span className="tabular-nums">
+                      {currentStep2BatchStatus.state === "complete"
+                        ? `B${currentStep2BatchStatus.batchNumber} Verified`
+                        : currentStep2BatchStatus.state === "partial"
+                          ? `B${currentStep2BatchStatus.batchNumber} · ${currentStep2BatchStatus.matchedCount}/${currentStep2BatchStatus.uniqueTicketCount}`
+                          : isCurrentStep2BatchMissing
+                            ? `B${currentStep2BatchStatus.batchNumber} Missing`
+                            : `B${currentStep2BatchStatus.batchNumber} Pending`}
+                    </span>
+                  </span>
+                )}
                 <span className="font-black uppercase tracking-widest whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
                   {cancellationQueryBatches.length} BATCH{cancellationQueryBatches.length === 1 ? "" : "ES"}
                 </span>
@@ -396,7 +471,19 @@ export function CancellationWorkspace({
                   <ChevronLeft className="h-3.5 w-3.5" />
                   Prev
                 </Button>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                  {currentStep2BatchStatus?.isPasted && (
+                    <span
+                      className={cn(
+                        "inline-flex h-4 w-4 items-center justify-center rounded-full shrink-0",
+                        currentStep2BatchStatus.state === "complete"
+                          ? "bg-emerald-500/20 text-emerald-500"
+                          : "bg-amber-500/20 text-amber-500"
+                      )}
+                    >
+                      <Check className="h-2.5 w-2.5 stroke-[3]" />
+                    </span>
+                  )}
                   Batch {cancellationExecutionBatchIndex + 1} of {cancellationQueryBatches.length}
                 </span>
                 <Button
@@ -419,24 +506,54 @@ export function CancellationWorkspace({
         </Card>
       </motion.div>
 
-      <motion.div id="soql-step-cancel-3" variants={cardItemVariants} className="h-full flex flex-col">
+      <motion.div id="soql-step-cancel-3" variants={cardItemVariants} className="min-w-0 h-full flex flex-col">
         <Card className="overflow-hidden rounded-3xl border border-slate-200/50 bg-white/20 shadow-none backdrop-blur-md dark:border-white/10 dark:bg-slate-950/45 h-full flex flex-col transition-all duration-300 group relative">
           <div className="absolute top-2 left-4 md:top-3 md:left-5 pointer-events-none select-none z-0 opacity-100 transition-all duration-700 ease-out group-hover:translate-x-3 group-hover:scale-105 group-hover:opacity-100 origin-left">
             <span className="insight-table-watermark whitespace-nowrap text-[45px] md:text-[55px] lg:text-[65px] leading-[0.8] font-black tracking-tighter">
               STEP 3
             </span>
           </div>
-          <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
+          <CardHeader className="pb-3 bg-transparent p-4 sm:p-6 sm:pb-4 relative z-10">
             <div className="flex items-center justify-between gap-3 mt-5 md:mt-6 flex-wrap w-full">
               <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground">
                 {cancellationType === "Account Check" ? "Account Check SOQL Results" : "Paste SOQL Result Batch"}
               </CardTitle>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-black uppercase tracking-widest whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
-                  {cancellationPastedBatches.length > 0
-                    ? `${cancellationPastedBatches.length}${cancellationQueryBatches.length > 0 ? ` / ${cancellationQueryBatches.length}` : ""} PASTED`
-                    : `${cancellationResultBatchCount} BATCH${cancellationResultBatchCount === 1 ? "" : "ES"}`}
-                </span>
+                {cancellationBatchSyncStatus.totalBatches > 0 ? (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-black uppercase tracking-widest whitespace-nowrap text-[10px] tabular-nums transition-colors",
+                      cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                        ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-[0_0_12px_-4px_rgba(16,185,129,0.5)]"
+                        : cancellationBatchSyncStatus.allBatchesPasted
+                          ? "border-sky-400/35 bg-sky-500/15 text-sky-700 dark:text-sky-300 shadow-[0_0_12px_-4px_rgba(56,189,248,0.45)]"
+                          : hasStartedPasting && cancellationBatchSyncStatus.pendingBatchCount > 0
+                            ? "border-rose-400/45 bg-rose-500/15 text-rose-700 dark:text-rose-200 shadow-[0_0_12px_-4px_rgba(244,63,94,0.45)]"
+                            : "border-slate-300/70 bg-white/60 text-slate-600 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-slate-300"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full shrink-0",
+                        cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                          ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+                          : cancellationBatchSyncStatus.allBatchesPasted
+                            ? "bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)]"
+                            : hasStartedPasting && cancellationBatchSyncStatus.pendingBatchCount > 0
+                              ? "batch-missing-dot bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.95)]"
+                              : "bg-slate-400/70"
+                      )}
+                    />
+                    {cancellationBatchSyncStatus.pastedBatchCount}/{cancellationBatchSyncStatus.totalBatches}{" "}
+                    {cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                      ? "VERIFIED"
+                      : "PASTED"}
+                  </span>
+                ) : (
+                  <span className="font-black uppercase tracking-widest whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
+                    {cancellationResultBatchCount} BATCH{cancellationResultBatchCount === 1 ? "" : "ES"}
+                  </span>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
@@ -466,8 +583,310 @@ export function CancellationWorkspace({
             </div>
           </CardHeader>
 
-          <CardContent className="p-6 pt-5 flex-1 flex flex-col min-h-0 gap-4 relative z-10">
-            {/* Salesforce Inspector Data Import Style Rectangle */}
+          <CardContent className="p-4 pt-3 sm:p-6 sm:pt-4 flex-1 flex flex-col min-h-0 gap-4 relative z-10">
+            {cancellationBatchSyncStatus.totalBatches > 0 && (
+              <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white/75 dark:border-white/[0.1] dark:bg-[#070c18]/75 dark:bg-gradient-to-b dark:from-white/[0.045] dark:to-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_32px_-16px_rgba(0,0,0,0.75)] p-3 sm:p-3.5 space-y-3">
+                <div
+                  className={cn(
+                    "pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent to-transparent",
+                    cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                      ? "via-emerald-400/75"
+                      : cancellationBatchSyncStatus.allBatchesPasted
+                        ? "via-sky-400/75"
+                        : hasStartedPasting
+                          ? "via-rose-400/75"
+                          : "via-sky-400/55"
+                  )}
+                />
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={cn(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border",
+                        cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                          ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-500 shadow-[0_0_14px_-4px_rgba(16,185,129,0.65)]"
+                          : cancellationBatchSyncStatus.allBatchesPasted
+                            ? "border-sky-400/35 bg-sky-500/15 text-sky-400 shadow-[0_0_14px_-4px_rgba(56,189,248,0.6)]"
+                            : hasStartedPasting
+                              ? "border-rose-400/40 bg-rose-500/15 text-rose-500 dark:text-rose-400 shadow-[0_0_14px_-4px_rgba(244,63,94,0.55)]"
+                              : "border-sky-400/30 bg-sky-500/15 text-sky-500 dark:text-sky-300"
+                      )}
+                    >
+                      {cancellationBatchSyncStatus.allBatchesPasted ? (
+                        <CheckCircle2 className="h-4 w-4" />
+                      ) : hasStartedPasting ? (
+                        <span className="batch-missing-dot h-2 w-2 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.95)]" />
+                      ) : (
+                        <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.95)]" />
+                      )}
+                    </div>
+                    <div className="min-w-0 leading-tight">
+                      <div className="text-xs font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+                        {hasStartedPasting && cancellationBatchSyncStatus.pastedBatchCount === 0 ? (
+                          <>No Step 2 batch matched</>
+                        ) : cancellationBatchSyncStatus.pendingBatchCount > 0 ? (
+                          <>
+                            {cancellationBatchSyncStatus.pendingBatchCount} batch
+                            {cancellationBatchSyncStatus.pendingBatchCount === 1 ? "" : "es"} left to paste
+                          </>
+                        ) : cancellationBatchSyncStatus.allTicketsPresent ? (
+                          <>
+                            All {cancellationBatchSyncStatus.totalBatches} batch
+                            {cancellationBatchSyncStatus.totalBatches === 1 ? "" : "es"} verified
+                          </>
+                        ) : (
+                          <>
+                            All {cancellationBatchSyncStatus.totalBatches} batch
+                            {cancellationBatchSyncStatus.totalBatches === 1 ? "" : "es"} pasted
+                          </>
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1 text-[10px] font-mono text-slate-500 dark:text-slate-300/80 tabular-nums whitespace-nowrap overflow-hidden">
+                        <span>
+                          {cancellationBatchSyncStatus.totalMatchedUniqueTickets.toLocaleString()}/
+                          {cancellationBatchSyncStatus.totalUniqueTicketsInBatches.toLocaleString()}
+                          <span className="hidden sm:inline font-sans"> rows</span>
+                        </span>
+                        {cancellationBatchSyncStatus.allBatchesPasted &&
+                          cancellationBatchSyncStatus.totalMissingUniqueTickets > 0 && (
+                            <span className="font-sans font-bold text-amber-600 dark:text-amber-300">
+                              · {cancellationBatchSyncStatus.totalMissingUniqueTickets.toLocaleString()}{" "}
+                              <span className="sm:hidden">miss</span>
+                              <span className="hidden sm:inline">missing</span>
+                            </span>
+                          )}
+                        {cancellationBatchSyncStatus.pendingBatchCount > 0 &&
+                          cancellationBatchSyncStatus.pastedBatchCount > 0 && (
+                            <span className="font-sans font-semibold text-rose-600 dark:text-rose-300">
+                              · {batchProgressPercent}%
+                            </span>
+                          )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {firstPendingBatchNumber !== undefined ? (
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToBatch(firstPendingBatchNumber)}
+                      title={`Jump Step 2 to Batch ${firstPendingBatchNumber}`}
+                      className={cn(
+                        "inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 sm:px-3 text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer whitespace-nowrap",
+                        hasStartedPasting
+                          ? "border-rose-400/45 bg-rose-500/15 text-rose-700 hover:border-rose-400/75 hover:bg-rose-500/25 dark:bg-rose-500/20 dark:text-rose-200 dark:hover:bg-rose-500/30 shadow-[0_0_16px_-6px_rgba(244,63,94,0.6)]"
+                          : "border-sky-400/40 bg-sky-500/15 text-sky-700 hover:border-sky-400/70 hover:bg-sky-500/25 dark:border-sky-400/45 dark:bg-sky-500/20 dark:text-sky-200 dark:hover:bg-sky-500/30 shadow-[0_0_16px_-6px_rgba(56,189,248,0.65)]"
+                      )}
+                    >
+                      <span className="hidden sm:inline">Open Batch {firstPendingBatchNumber}</span>
+                      <span className="sm:hidden">Open B{firstPendingBatchNumber}</span>
+                      <ChevronRight className="h-3 w-3 shrink-0" />
+                    </button>
+                  ) : (
+                    <span
+                      className={cn(
+                        "inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 font-mono text-[10px] font-black tabular-nums",
+                        cancellationBatchSyncStatus.allTicketsPresent
+                          ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : "border-sky-400/35 bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                      )}
+                    >
+                      {batchProgressPercent}%
+                    </span>
+                  )}
+                </div>
+
+                {cancellationBatchSyncStatus.totalBatches <= 12 ? (
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Batch paste progress">
+                    {cancellationBatchSyncStatus.batches.map((batch) => {
+                      const isActiveStep2Batch = cancellationExecutionBatchIndex === batch.batchNumber - 1;
+                      const isMissingAfterStart = hasStartedPasting && !batch.isPasted;
+                      return (
+                        <button
+                          key={`step3-seg-${batch.batchNumber}`}
+                          type="button"
+                          onClick={() => handleJumpToBatch(batch.batchNumber)}
+                          title={`Batch ${batch.batchNumber}: ${batch.matchedCount}/${batch.uniqueTicketCount} verified`}
+                          className={cn(
+                            "h-1.5 flex-1 rounded-full transition-all duration-300 cursor-pointer",
+                            batch.state === "complete"
+                              ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]"
+                              : batch.state === "partial"
+                                ? "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]"
+                                : isMissingAfterStart
+                                  ? "batch-missing-segment"
+                                  : isActiveStep2Batch
+                                    ? "bg-sky-400/55 shadow-[0_0_8px_rgba(56,189,248,0.45)]"
+                                    : "bg-slate-200 dark:bg-white/[0.09] hover:bg-sky-400/35"
+                          )}
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all duration-300",
+                        cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
+                          ? "bg-gradient-to-r from-emerald-400 to-teal-400"
+                          : "bg-gradient-to-r from-sky-400 to-blue-500"
+                      )}
+                      style={{ width: `${batchProgressPercent}%` }}
+                    />
+                  </div>
+                )}
+
+                <div className={cn("grid gap-1.5 sm:gap-2 max-h-[168px] overflow-y-auto", batchGridClass)}>
+                  {cancellationBatchSyncStatus.batches.map((batch) => {
+                    const isActiveStep2Batch = cancellationExecutionBatchIndex === batch.batchNumber - 1;
+                    const isMissingAfterStart = hasStartedPasting && !batch.isPasted;
+                    const isSkippedMiddle = isMissingAfterStart && batch.batchNumber < lastPastedBatchNumber;
+                    const tooltip =
+                      batch.state === "complete"
+                        ? `Batch ${batch.batchNumber} verified against Step 2: ${batch.matchedCount}/${batch.uniqueTicketCount} tickets found. Click to view in Step 2.`
+                        : batch.state === "partial"
+                          ? `Batch ${batch.batchNumber} pasted: ${batch.matchedCount}/${batch.uniqueTicketCount} Step 2 tickets found (${batch.missingCount} missing in Step 3). Click to view in Step 2.`
+                          : batch.matchedOnlyBySharedTickets
+                            ? `Batch ${batch.batchNumber} missing from Step 3: only duplicate tickets shared with another batch matched (${batch.matchedCount}/${batch.uniqueTicketCount}). Click to view in Step 2.`
+                            : isSkippedMiddle
+                              ? `Batch ${batch.batchNumber} was skipped — results missing from Step 3 (0/${batch.uniqueTicketCount} found). Click to open Batch ${batch.batchNumber} in Step 2.`
+                              : `Batch ${batch.batchNumber} left to paste (0/${batch.uniqueTicketCount} Step 2 tickets found in Step 3). Click to view in Step 2.`;
+
+                    return (
+                      <button
+                        key={`step3-batch-status-${batch.batchNumber}`}
+                        type="button"
+                        onClick={() => handleJumpToBatch(batch.batchNumber)}
+                        title={tooltip}
+                        className={cn(
+                          "group/tile relative overflow-hidden rounded-xl border px-2 sm:px-2.5 py-2 text-left transition-all duration-200 cursor-pointer select-none active:scale-[0.97]",
+                          batch.state === "complete"
+                            ? isActiveStep2Batch
+                              ? "border-emerald-400/70 bg-emerald-500/[0.14] shadow-[0_0_18px_-8px_rgba(16,185,129,0.75),inset_0_1px_0_rgba(52,211,153,0.28)]"
+                              : "border-emerald-500/35 bg-emerald-500/[0.1] hover:border-emerald-400/55 hover:bg-emerald-500/[0.15] shadow-[inset_0_1px_0_rgba(52,211,153,0.18)]"
+                            : batch.state === "partial"
+                              ? isActiveStep2Batch
+                                ? "border-amber-400/70 bg-amber-500/[0.13] shadow-[0_0_18px_-8px_rgba(245,158,11,0.7),inset_0_1px_0_rgba(251,191,36,0.25)]"
+                                : "border-amber-400/30 bg-amber-500/[0.07] hover:border-amber-400/50 hover:bg-amber-500/[0.12] shadow-[inset_0_1px_0_rgba(251,191,36,0.14)]"
+                              : isMissingAfterStart
+                                ? cn(
+                                    "batch-missing-blink",
+                                    isActiveStep2Batch && "ring-1 ring-inset ring-sky-400/75"
+                                  )
+                                : isActiveStep2Batch
+                                  ? "border-sky-400/65 bg-sky-500/[0.11] shadow-[0_0_18px_-8px_rgba(56,189,248,0.8),inset_0_1px_0_rgba(56,189,248,0.3)]"
+                                  : "border-slate-200/80 bg-white/65 hover:border-sky-400/40 hover:bg-sky-500/[0.06] dark:border-white/[0.08] dark:bg-white/[0.025] dark:hover:border-sky-400/35 dark:hover:bg-sky-500/[0.07]"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={cn(
+                              "text-[10px] sm:text-[11px] font-extrabold tracking-tight whitespace-nowrap truncate",
+                              batch.state === "complete"
+                                ? "text-emerald-700 dark:text-emerald-200"
+                                : batch.state === "partial"
+                                  ? "text-amber-700 dark:text-amber-200"
+                                  : isMissingAfterStart
+                                    ? "text-rose-700 dark:text-rose-100"
+                                    : isActiveStep2Batch
+                                      ? "text-sky-700 dark:text-sky-200"
+                                      : "text-slate-700 dark:text-slate-200"
+                            )}
+                          >
+                            Batch {batch.batchNumber}
+                          </span>
+                          {batch.state === "complete" ? (
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-[0_0_8px_rgba(16,185,129,0.65)]">
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            </span>
+                          ) : batch.state === "partial" ? (
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-[0_0_8px_rgba(251,191,36,0.55)]">
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            </span>
+                          ) : isMissingAfterStart ? (
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-rose-400/75 bg-rose-500/20">
+                              <span className="batch-missing-dot h-1.5 w-1.5 rounded-full bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.95)]" />
+                            </span>
+                          ) : isActiveStep2Batch ? (
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-sky-400/70 bg-sky-500/20">
+                              <span className="h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)]" />
+                            </span>
+                          ) : (
+                            <span className="inline-flex h-4 w-4 shrink-0 rounded-full border border-slate-300 dark:border-white/20 group-hover/tile:border-sky-400/60 transition-colors" />
+                          )}
+                        </div>
+
+                        <div className="mt-1.5 flex items-baseline justify-between gap-1">
+                          <div className="font-mono leading-none tabular-nums truncate">
+                            <span
+                              className={cn(
+                                "text-[11px] sm:text-xs font-black",
+                                batch.state === "complete"
+                                  ? "text-emerald-700 dark:text-emerald-300"
+                                  : batch.state === "partial"
+                                    ? "text-amber-700 dark:text-amber-300"
+                                    : isMissingAfterStart
+                                      ? "text-rose-700 dark:text-rose-200"
+                                      : isActiveStep2Batch
+                                        ? "text-sky-700 dark:text-sky-200"
+                                        : "text-slate-600 dark:text-slate-300"
+                              )}
+                            >
+                              {batch.isPasted ? batch.matchedCount : 0}
+                            </span>
+                            <span
+                              className={cn(
+                                "text-[9px] sm:text-[10px] font-semibold",
+                                isMissingAfterStart
+                                  ? "text-rose-500/80 dark:text-rose-300/70"
+                                  : "text-slate-400 dark:text-slate-500"
+                              )}
+                            >
+                              /{batch.uniqueTicketCount}
+                            </span>
+                          </div>
+                          {batch.matchedOnlyBySharedTickets ? (
+                            <span className="text-[9px] font-bold uppercase tracking-wide text-rose-600 dark:text-rose-300 shrink-0">
+                              dup
+                            </span>
+                          ) : batch.state === "partial" ? (
+                            <span className="hidden sm:inline text-[9px] font-bold text-amber-600 dark:text-amber-400 shrink-0 tabular-nums">
+                              -{batch.missingCount}
+                            </span>
+                          ) : batch.state === "complete" ? (
+                            <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-300 shrink-0">
+                              Verified
+                            </span>
+                          ) : isMissingAfterStart ? (
+                            <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-wide text-rose-600 dark:text-rose-300 shrink-0">
+                              {isSkippedMiddle ? "Missed" : isActiveStep2Batch ? "Open" : "Left"}
+                            </span>
+                          ) : isActiveStep2Batch ? (
+                            <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-wide text-sky-600 dark:text-sky-300 shrink-0">
+                              View
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {batch.isPasted && (
+                          <div className="absolute inset-x-0 bottom-0 h-[2px] bg-black/5 dark:bg-white/[0.06]">
+                            <div
+                              className={cn(
+                                "h-full transition-all duration-300",
+                                batch.state === "complete" ? "bg-emerald-400" : "bg-amber-400"
+                              )}
+                              style={{ width: `${batch.coveragePercent}%` }}
+                            />
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <label
@@ -1794,7 +2213,7 @@ export function CancellationWorkspace({
           </motion.div>
 
           {cancellationUpdateDebug && (
-            <motion.div variants={cardItemVariants} className="h-full flex flex-col xl:col-span-2">
+            <motion.div variants={cardItemVariants} className="min-w-0 h-full flex flex-col col-span-full">
               <Card className="overflow-hidden rounded-3xl border border-border/80 dark:border-white/[0.08] bg-card/50 dark:bg-[#0b0c10]/45 shadow-xl dark:shadow-[0_20px_50px_rgba(0,0,0,0.4)] backdrop-blur-md h-full flex flex-col transition-all duration-300 group relative">
                 <CardHeader className="pb-4 bg-transparent p-6 relative z-10">
                   <div className="flex flex-wrap items-center justify-between gap-3">

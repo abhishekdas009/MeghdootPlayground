@@ -506,99 +506,51 @@ export function SOQLStep1Card({
                 {algo1Result.ccoCancellationTickets.length === 0 && algo1Result.autoPmsTickets.length > 0 && (
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2.5">
                     <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500 mt-0.5" />
-                    <div className="space-y-1">
-                      <span className="font-bold text-[12px]">
-                        All pasted tickets are Auto PMS (&apos;A&apos; prefix)
-                      </span>
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-bold text-[12px]">
+                          All pasted tickets are Auto PMS (&apos;A&apos; prefix)
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          className="h-6 px-2 text-[10px] font-bold border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 rounded-md gap-1 shrink-0"
+                          onClick={() => {
+                            navigator.clipboard.writeText(algo1Result.approvalSegmentText);
+                            toast.success("Copied Auto PMS approval notice to clipboard!");
+                          }}
+                        >
+                          <Copy className="h-3 w-3" /> Copy Notice
+                        </Button>
+                      </div>
                       <p className="text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
                         None of these {algo1Result.autoPmsTickets.length} ticket(s) are eligible for CCO
-                        cancellation. They have all been automatically skipped from CCO processing and routed
-                        for department approval below. All tickets remain preserved in master records.
+                        cancellation. They have all been automatically skipped from CCO processing. All
+                        tickets remain preserved in master records for Email and Post outputs.
                       </p>
                     </div>
                   </div>
                 )}
 
-                {algo1Result.autoPmsTickets.length > 0 && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/20 p-3 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-extrabold text-xs">
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
-                        <span>Auto PMS Approval Required</span>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        className="h-6 px-2 text-[10px] font-bold border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 rounded-md gap-1"
-                        onClick={() => {
-                          navigator.clipboard.writeText(algo1Result.approvalSegmentText);
-                          toast.success("Copied Auto PMS approval notice to clipboard!");
-                        }}
-                      >
-                        <Copy className="h-3 w-3" /> Copy Notice
-                      </Button>
-                    </div>
-
-                    <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                      Note: The following Auto PMS ticket(s) cannot be processed for cancellation through CCO.
-                      They are preserved in the master collection (
-                      <strong className="font-mono text-slate-800 dark:text-slate-200">ALL_TICKETS</strong>)
-                      for Email and Post outputs:
-                    </p>
-
-                    <div className="flex flex-wrap gap-1 font-mono text-[10px] text-amber-700 dark:text-amber-300 bg-amber-500/10 p-1.5 rounded-lg border border-amber-500/20">
-                      {algo1Result.autoPmsTickets.map((t) => (
-                        <span key={t} className="px-1.5 py-0.5 rounded bg-white/70 dark:bg-black/30 font-bold">
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                      {algo1Result.ucpgTickets.length > 0 && (
-                        <div className="p-2 rounded-lg bg-white/70 dark:bg-white/[0.04] border border-amber-500/20 space-y-1">
-                          <div className="flex items-center justify-between gap-1 text-[11px] font-black text-slate-800 dark:text-slate-200">
-                            <span>UCPG – Suraj Sir</span>
-                            <span className="text-[9px] text-slate-400 font-medium">(Dept 52, 43, 58, Blank)</span>
-                          </div>
-                          <div className="space-y-0.5 text-[10px] font-mono text-slate-600 dark:text-slate-300">
-                            {algo1Result.ucpgTickets.map((item) => (
-                              <div key={`ucpg-${item.ticket}`} className="flex items-center justify-between">
-                                <span>• {item.ticket}</span>
-                                <span className="text-[9px] text-slate-400">
-                                  {item.isBlankDept ? "Dept unavailable" : `Dept ${item.deptCode}`}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {algo1Result.cpsdTickets.length > 0 && (
-                        <div className="p-2 rounded-lg bg-white/70 dark:bg-white/[0.04] border border-amber-500/20 space-y-1">
-                          <div className="flex items-center justify-between gap-1 text-[11px] font-black text-slate-800 dark:text-slate-200">
-                            <span>CPSD – Vishal Sir</span>
-                            <span className="text-[9px] text-slate-400 font-medium">(Other Depts, Blank)</span>
-                          </div>
-                          <div className="space-y-0.5 text-[10px] font-mono text-slate-600 dark:text-slate-300">
-                            {algo1Result.cpsdTickets.map((item) => (
-                              <div key={`cpsd-${item.ticket}`} className="flex items-center justify-between">
-                                <span>• {item.ticket}</span>
-                                <span className="text-[9px] text-slate-400">
-                                  {item.isBlankDept ? "Dept unavailable" : `Dept ${item.deptCode}`}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <p className="text-[10px] text-slate-500 italic">
-                      * All {algo1Result.allTickets.length} original tickets remain preserved in master data for
-                      Email Template Output and Post Output.
-                    </p>
+                {algo1Result.ccoCancellationTickets.length > 0 && algo1Result.autoPmsTickets.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 flex-wrap p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-300">
+                    <span className="font-medium leading-snug">
+                      {algo1Result.autoPmsTickets.length} Auto PMS ticket
+                      {algo1Result.autoPmsTickets.length === 1 ? "" : "s"} skipped (preserved for Email &amp; Post).
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      className="h-6 px-2 text-[10px] font-bold border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 rounded-md gap-1 shrink-0"
+                      onClick={() => {
+                        navigator.clipboard.writeText(algo1Result.approvalSegmentText);
+                        toast.success("Copied Auto PMS approval notice to clipboard!");
+                      }}
+                    >
+                      <Copy className="h-3 w-3" /> Copy Notice
+                    </Button>
                   </div>
                 )}
               </div>

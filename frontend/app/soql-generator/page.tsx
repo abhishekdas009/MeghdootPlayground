@@ -47,6 +47,7 @@ import {
 } from "@/lib/parsers";
 import {
   buildBalancedAssignments,
+  buildCancellationSOQLBatchDescriptors,
   buildCaseAssignmentOutput,
   buildCaseAssignmentRows,
   buildPendingAsciiTable,
@@ -54,6 +55,7 @@ import {
   buildQuantityConfig,
   buildQuantityWiseAssignments,
   cleanTicket,
+  computeCancellationBatchSyncStatus,
   defaultTemplates,
   downloadTextFile,
   formatSOQLValues,
@@ -64,6 +66,8 @@ import {
   requestJson,
   transformStatus,
   type CancellationBatchPasteEntry,
+  type CancellationBatchDescriptor,
+  type CancellationBatchSyncStatus,
   type CancellationExecutionRow,
   type CaseAssignmentResult,
   type CaseAssignMode,
@@ -201,26 +205,6 @@ const EMPTY_ACCOUNT_CHECK_RESULT: AccountCheckResult = {
   approvalSentCount: 0,
   mrCreatedCount: 0,
 };
-
-const CANCELLATION_BATCH_SELECT_BASE =
-  "SELECT Id, Ticket_Number_Read_Only__c, ParentWorkOrderId, ParentWorkOrder.Ticket_Number_Read_Only__c, Is_Approval_Sent__c, Is_MR_Created__c, Account.Group__c, FGR_Approved_Reject_For_CRBF__c, AssetId, Status";
-
-function buildCancellationSOQLBatches(ticketsToQuery: string[], batchSize: number, includeAccountName = false): string[] {
-  if (ticketsToQuery.length === 0) return [];
-  const selectClause = includeAccountName
-    ? "SELECT Id, Ticket_Number_Read_Only__c, ParentWorkOrderId, ParentWorkOrder.Ticket_Number_Read_Only__c, Is_Approval_Sent__c, Is_MR_Created__c, Account.Group__c, Account.Name, FGR_Approved_Reject_For_CRBF__c, AssetId, Status"
-    : CANCELLATION_BATCH_SELECT_BASE;
-  const batches: string[] = [];
-  const size = Math.max(10, Math.min(2000, Number(batchSize) || 400));
-
-  for (let i = 0; i < ticketsToQuery.length; i += size) {
-    const slice = ticketsToQuery.slice(i, i + size);
-    const formatted = slice.map((t) => `'${t}'`).join(",\n  ");
-    batches.push(`${selectClause}\nFROM WorkOrder\nWHERE Ticket_Number_Read_Only__c IN (\n  ${formatted}\n)`);
-  }
-
-  return batches;
-}
 
 export default function SOQLGeneratorPage() {
   const [tsResultPaste, setTsResultPaste] = React.useState("");
@@ -1032,6 +1016,7 @@ export default function SOQLGeneratorPage() {
     if (cancellationType === "NAMO") namoAlgo2Result.allRecords.forEach((r) => keys.push(cleanTicket(r.ticket)));
     else if (cancellationType === "NON NAMO") nonNamoAlgo3Result.allRecords.forEach((r) => keys.push(cleanTicket(r.ticket)));
     else if (cancellationType === "CCO") ccoAlgoResult.allRecords.forEach((r) => keys.push(cleanTicket(r.ticket)));
+    else if (cancellationType === "Account Check") accountCheckResult.allRows.forEach((r) => keys.push(cleanTicket(r.ticket)));
     else uniqueExecutableCancellationRows.forEach((r) => keys.push(cleanTicket(r.ticket)));
     return new Set(keys.filter(Boolean));
   }, [
@@ -1039,6 +1024,7 @@ export default function SOQLGeneratorPage() {
     namoAlgo2Result.allRecords,
     nonNamoAlgo3Result.allRecords,
     ccoAlgoResult.allRecords,
+    accountCheckResult.allRows,
     uniqueExecutableCancellationRows,
   ]);
 
@@ -1238,26 +1224,26 @@ AND Ticket_Numbers__c IN (
   const serviceAppointmentPreview = React.useMemo(() => buildPreviewBatches("2"), [buildPreviewBatches]);
   const otherPreview = React.useMemo(() => buildPreviewBatches(selectedTemplate), [buildPreviewBatches, selectedTemplate]);
 
-  const cancellationQueryBatches = React.useMemo<string[]>(() => {
+  const cancellationBatchDescriptors = React.useMemo<CancellationBatchDescriptor[]>(() => {
     if (parsedTickets.length === 0) return [];
     const cleaned = parsedTickets.map(cleanTicket).filter(Boolean);
     if (cancellationType === "CCO") {
-      return buildCancellationSOQLBatches(
+      return buildCancellationSOQLBatchDescriptors(
         cleaned.filter((t) => !t.toUpperCase().startsWith("A")),
         batchSize
       );
     }
     if (cancellationType === "NON NAMO") {
-      return buildCancellationSOQLBatches(
+      return buildCancellationSOQLBatchDescriptors(
         cleaned.filter((t) => t.toUpperCase().startsWith("A")),
         batchSize
       );
     }
     if (cancellationType === "Account Check") {
-      return buildCancellationSOQLBatches(cleaned, batchSize);
+      return buildCancellationSOQLBatchDescriptors(cleaned, batchSize);
     }
     if (cancellationType === "NAMO") {
-      return buildCancellationSOQLBatches(
+      return buildCancellationSOQLBatchDescriptors(
         cleaned.filter((t) => t.toUpperCase().startsWith("A")),
         batchSize,
         true
@@ -1265,6 +1251,16 @@ AND Ticket_Numbers__c IN (
     }
     return [];
   }, [cancellationType, parsedTickets, batchSize]);
+
+  const cancellationQueryBatches = React.useMemo<string[]>(
+    () => cancellationBatchDescriptors.map((batch) => batch.query),
+    [cancellationBatchDescriptors]
+  );
+
+  const cancellationBatchSyncStatus = React.useMemo<CancellationBatchSyncStatus>(
+    () => computeCancellationBatchSyncStatus(cancellationBatchDescriptors, cancellationStoredTicketKeys),
+    [cancellationBatchDescriptors, cancellationStoredTicketKeys]
+  );
 
   const assetTransferComponentSOQL = React.useMemo(() => {
     if (assetPairs.length === 0) return "";
@@ -2303,7 +2299,22 @@ AND Ticket_Numbers__c IN (
         {
           id: "cn-3",
           label: "Paste SF Result",
-          status: hasResult ? "completed" : cancellationQueryBatches.length > 0 ? "active" : "pending",
+          hint:
+            cancellationBatchSyncStatus.totalBatches > 0
+              ? `${cancellationBatchSyncStatus.pastedBatchCount}/${cancellationBatchSyncStatus.totalBatches} pasted`
+              : undefined,
+          status:
+            cancellationBatchSyncStatus.totalBatches > 0
+              ? cancellationBatchSyncStatus.allBatchesPasted
+                ? "completed"
+                : hasResult || cancellationQueryBatches.length > 0
+                  ? "active"
+                  : "pending"
+              : hasResult
+                ? "completed"
+                : cancellationQueryBatches.length > 0
+                  ? "active"
+                  : "pending",
           targetId: "soql-step-cancel-3",
         },
         {
@@ -2424,6 +2435,7 @@ AND Ticket_Numbers__c IN (
     accountCheckResult.totalCount,
     cancellationCanceledOutput,
     cancellationQueryBatches.length,
+    cancellationBatchSyncStatus,
     caseAssignmentRows.length,
     caseAssignMode,
     caseAssignOutput,
@@ -2943,6 +2955,7 @@ AND Ticket_Numbers__c IN (
                 <CancellationWorkspace
                   cancellationType={cancellationType}
                   cancellationQueryBatches={cancellationQueryBatches}
+                  cancellationBatchSyncStatus={cancellationBatchSyncStatus}
                   cancellationExecutionBatchIndex={cancellationExecutionBatchIndex}
                   setCancellationExecutionBatchIndex={setCancellationExecutionBatchIndex}
                   cancellationExecutionInput={cancellationExecutionInput}
