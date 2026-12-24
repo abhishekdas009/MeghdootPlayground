@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { AccountCheckResult } from "@/lib/cancellation-algo";
+import { isStatusCompletedOrCanceled, type AccountCheckResult } from "@/lib/cancellation-algo";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Check, Copy, Download, FileText, Sparkles, X } from "lucide-react";
@@ -57,10 +57,12 @@ export function AccountCheckHandoverModal({
     const safeToProcess = result.allRows.filter(
       (r) =>
         r.isParent &&
+        !r.isChild &&
         !r.isApprovalSent &&
+        !r.isLocked &&
         !r.isMrCreated &&
-        r.status !== "Completed" &&
-        r.status !== "Canceled" &&
+        !isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled &&
+        !(r.status || "").toLowerCase().includes("pending approval") &&
         r.status !== "Not Returned"
     ).length;
 

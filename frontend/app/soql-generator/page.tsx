@@ -60,8 +60,10 @@ import {
   getDefaultCaseOwners,
   getTicketStats,
   isValidOwnerRecord,
+  mergeCancellationBatchPaste,
   requestJson,
   transformStatus,
+  type CancellationBatchPasteEntry,
   type CancellationExecutionRow,
   type CaseAssignmentResult,
   type CaseAssignMode,
@@ -330,6 +332,11 @@ export default function SOQLGeneratorPage() {
   const [customChildDetailsPost, setCustomChildDetailsPost] = React.useState<string | null>(null);
 
   const [cancellationExecutionInput, setCancellationExecutionInput] = React.useState("");
+  const cancellationExecutionInputRef = React.useRef("");
+  React.useEffect(() => {
+    cancellationExecutionInputRef.current = cancellationExecutionInput;
+  }, [cancellationExecutionInput]);
+  const [cancellationPastedBatches, setCancellationPastedBatches] = React.useState<CancellationBatchPasteEntry[]>([]);
   const [cancellationFailedInput, setCancellationFailedInput] = React.useState("");
   const [cancellationType, setCancellationType] = React.useState<"CCO" | "NAMO" | "NON NAMO" | "Account Check">("CCO");
   const [accountCheckFilter, setAccountCheckFilter] = React.useState<
@@ -1397,7 +1404,9 @@ AND Ticket_Numbers__c IN (
   };
 
   const handleClearCancellationBatches = React.useCallback(() => {
+    cancellationExecutionInputRef.current = "";
     setCancellationExecutionInput("");
+    setCancellationPastedBatches([]);
     setCancellationStoredRows([]);
     toast.info("Cleared Step 3 SOQL results and stored batches");
   }, []);
@@ -1418,30 +1427,52 @@ AND Ticket_Numbers__c IN (
     toast.success(`Copied SOQL audit query for ${cancellationMissingTickets.length} missing tickets to clipboard!`);
   }, [cancellationMissingTickets, formatTicketsForSOQL]);
 
+  const handleMergeCancellationBatchText = React.useCallback((pastedText: string) => {
+    if (!pastedText.trim()) return;
+    const merged = mergeCancellationBatchPaste(cancellationExecutionInputRef.current, pastedText);
+    cancellationExecutionInputRef.current = merged.mergedText;
+    setCancellationExecutionInput(merged.mergedText);
+    setCancellationPastedBatches((batches) => [
+      ...batches,
+      {
+        batchNumber: batches.length + 1,
+        addedCount: merged.addedRecordCount,
+        duplicateCount: merged.duplicateRecordCount,
+        headerRemoved: merged.headerRepeatedAndRemoved,
+        timestamp: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      },
+    ]);
+
+    if (merged.addedRecordCount > 0) {
+      toast.success(
+        merged.headerRepeatedAndRemoved
+          ? `Added +${merged.addedRecordCount} records (${merged.totalRecordCount} total · duplicate header skipped)`
+          : `Stored ${merged.addedRecordCount} records (${merged.headerLine ? "header saved once" : "no header"})`
+      );
+    } else if (merged.duplicateRecordCount > 0) {
+      toast.info(
+        `All ${merged.duplicateRecordCount} records from this paste were already stored (${merged.totalRecordCount} total).`
+      );
+    }
+  }, []);
+
+  const handleCancellationResultInputChange = React.useCallback((value: string) => {
+    cancellationExecutionInputRef.current = value;
+    setCancellationExecutionInput(value);
+    if (!value.trim()) {
+      setCancellationPastedBatches([]);
+    }
+  }, []);
+
   const handleCancellationResultPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const pastedText = event.clipboardData.getData("text");
     if (!pastedText.trim()) return;
     event.preventDefault();
-    const target = event.currentTarget;
-    const selectionStart = target.selectionStart;
-    const selectionEnd = target.selectionEnd;
-
-    setCancellationExecutionInput((prev) => {
-      const cleanPrev = prev.trim();
-      if (!cleanPrev) return pastedText;
-      if (
-        typeof selectionStart === "number" &&
-        typeof selectionEnd === "number" &&
-        selectionStart === 0 &&
-        selectionEnd === target.value.length
-      ) {
-        return pastedText;
-      }
-      if (typeof selectionStart === "number" && typeof selectionEnd === "number" && selectionStart !== selectionEnd) {
-        return prev.slice(0, selectionStart) + pastedText + prev.slice(selectionEnd);
-      }
-      return cleanPrev + "\n" + pastedText;
-    });
+    handleMergeCancellationBatchText(pastedText);
   };
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
@@ -1949,7 +1980,9 @@ AND Ticket_Numbers__c IN (
     setChildDetailsInput("");
     setCustomChildDetailsEmail(null);
     setCustomChildDetailsPost(null);
+    cancellationExecutionInputRef.current = "";
     setCancellationExecutionInput("");
+    setCancellationPastedBatches([]);
     setCancellationStoredRows([]);
     setCaseAssignOutput("");
     setCaseAssignmentResult(null);
@@ -1983,7 +2016,9 @@ AND Ticket_Numbers__c IN (
     setChildDetailsInput("");
     setCustomChildDetailsEmail(null);
     setCustomChildDetailsPost(null);
+    cancellationExecutionInputRef.current = "";
     setCancellationExecutionInput("");
+    setCancellationPastedBatches([]);
     setCancellationFailedInput("");
     setCancellationType("CCO");
     setCancellationStoredRows([]);
@@ -2911,6 +2946,7 @@ AND Ticket_Numbers__c IN (
                   cancellationExecutionBatchIndex={cancellationExecutionBatchIndex}
                   setCancellationExecutionBatchIndex={setCancellationExecutionBatchIndex}
                   cancellationExecutionInput={cancellationExecutionInput}
+                  cancellationPastedBatches={cancellationPastedBatches}
                   cancellationResultBatchCount={cancellationResultBatchCount}
                   cancellationStoredRows={cancellationStoredRows}
                   parsedTickets={parsedTickets}
@@ -2945,7 +2981,8 @@ AND Ticket_Numbers__c IN (
                   setShowCancellationHandoverModal={setShowCancellationHandoverModal}
                   handleClearCancellationBatches={handleClearCancellationBatches}
                   handleCancellationResultPaste={handleCancellationResultPaste}
-                  handleCancellationResultInputChange={setCancellationExecutionInput}
+                  handleMergeCancellationBatchText={handleMergeCancellationBatchText}
+                  handleCancellationResultInputChange={handleCancellationResultInputChange}
                   handleCopyMissingTickets={handleCopyMissingTickets}
                   handleGenerateMissingAuditQuery={handleGenerateMissingAuditQuery}
                   handleDownloadCancellationOutput={handleDownloadCancellationOutput}

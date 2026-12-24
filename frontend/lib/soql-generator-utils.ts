@@ -1032,3 +1032,247 @@ ${rows.join("\n")}
   </tbody>
 </table>`;
 }
+
+export interface CancellationBatchPasteEntry {
+  batchNumber: number;
+  addedCount: number;
+  duplicateCount: number;
+  headerRemoved: boolean;
+  timestamp: string;
+}
+
+export interface CancellationBatchMergeResult {
+  mergedText: string;
+  headerLine: string | null;
+  headerRepeatedAndRemoved: boolean;
+  addedRecordCount: number;
+  duplicateRecordCount: number;
+  totalRecordCount: number;
+}
+
+function splitBatchRowCells(line: string): string[] {
+  if (line.includes("\t")) {
+    return line.split("\t");
+  }
+  if (line.includes("|")) {
+    return line
+      .split("|")
+      .map((c) => c.trim())
+      .filter((tok, idx, arr) => !((idx === 0 || idx === arr.length - 1) && !tok));
+  }
+  if (line.includes('","') || (line.startsWith('"') && line.includes(","))) {
+    return parseCSVLine(line);
+  }
+  return line.split(",");
+}
+
+function computeHeaderSignature(line: string): string {
+  const cells = splitBatchRowCells(line).map((c) => cleanHeader(c));
+  while (cells.length > 0 && !cells[cells.length - 1]) {
+    cells.pop();
+  }
+  return cells.join("|");
+}
+
+const LIVE_SALESFORCE_ID_REGEX = /^(?=.*\d)[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/;
+
+export function isCancellationBatchHeaderLine(
+  line: string,
+  expectedHeaderSignature?: string | null
+): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+
+  const rawCells = splitBatchRowCells(trimmed).map((c) => c.trim());
+  const firstRaw = rawCells[0] ?? "";
+  if (firstRaw.startsWith("[") && firstRaw.endsWith("]")) {
+    return false;
+  }
+
+  const hasLiveRecordValues = rawCells.some((cell) => {
+    const cleanedId = cleanSalesforceId(cell);
+    const compact = cell.replace(/['"\s]+/g, "");
+    return (
+      LIVE_SALESFORCE_ID_REGEX.test(cleanedId) ||
+      /^[BISXCAD]\d{6,}$/i.test(compact) ||
+      /^blk\d{5,}$/i.test(compact)
+    );
+  });
+  if (hasLiveRecordValues) return false;
+
+  const sig = computeHeaderSignature(trimmed);
+  if (expectedHeaderSignature && sig && sig === expectedHeaderSignature) {
+    return true;
+  }
+
+  const normalizedCells = rawCells.map((c) => cleanHeader(c)).filter(Boolean);
+  if (normalizedCells.length < 2) return false;
+
+  const knownHeaderKeys = new Set([
+    "id",
+    "ticket_number_read_only__c",
+    "parentworkorderid",
+    "parentworkorder",
+    "is_approval_sent__c",
+    "is_mr_created__c",
+    "account",
+    "account.group__c",
+    "fgr_approved_reject_for_crbf__c",
+    "assetid",
+    "status",
+    "workorder.status",
+    "ticket",
+    "casenumber",
+    "recordtype",
+  ]);
+
+  let matches = 0;
+  for (const token of normalizedCells) {
+    if (knownHeaderKeys.has(token) || token.includes("ticket") || token.includes("workorder") || token.includes("fgr")) {
+      matches += 1;
+    }
+  }
+
+  return matches >= 2 || (normalizedCells[0] === "_" && matches >= 1);
+}
+
+function getCancellationRecordKey(line: string, idColIndex: number): string {
+  const cells = splitBatchRowCells(line);
+  if (idColIndex >= 0 && idColIndex < cells.length) {
+    const cleanedId = cleanSalesforceId(cells[idColIndex]);
+    if (LIVE_SALESFORCE_ID_REGEX.test(cleanedId)) {
+      return `id:${getSalesforceRecordKey(cleanedId)}`;
+    }
+  }
+
+  for (const cell of cells) {
+    const cleanedId = cleanSalesforceId(cell);
+    if (LIVE_SALESFORCE_ID_REGEX.test(cleanedId)) {
+      return `id:${getSalesforceRecordKey(cleanedId)}`;
+    }
+  }
+
+  return `row:${cells.map((c) => c.trim().toLowerCase()).join("|")}`;
+}
+
+function detectIdColumnIndex(headerLine: string | null): number {
+  if (!headerLine) return -1;
+  const cols = splitBatchRowCells(headerLine).map((c) => cleanHeader(c));
+  const exactIdx = cols.findIndex((c) => c === "id" || c === "workorderid");
+  return exactIdx;
+}
+
+export function inspectCancellationStoredData(storedText: string): {
+  headerLine: string | null;
+  headers: string[];
+  recordCount: number;
+} {
+  const lines = storedText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\r$/, ""))
+    .filter((l) => l.trim().length > 0);
+
+  if (lines.length === 0) {
+    return { headerLine: null, headers: [], recordCount: 0 };
+  }
+
+  const first = lines[0]!;
+  if (isCancellationBatchHeaderLine(first)) {
+    const headers = splitBatchRowCells(first).map((c) => c.trim());
+    while (headers.length > 0 && !headers[headers.length - 1]) headers.pop();
+    return {
+      headerLine: first,
+      headers,
+      recordCount: Math.max(0, lines.length - 1),
+    };
+  }
+
+  return {
+    headerLine: null,
+    headers: [],
+    recordCount: lines.length,
+  };
+}
+
+export function mergeCancellationBatchPaste(
+  existingStoredData: string,
+  incomingBatchText: string
+): CancellationBatchMergeResult {
+  const existingLines = existingStoredData
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\r$/, ""))
+    .filter((l) => l.trim().length > 0);
+
+  const incomingLines = incomingBatchText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\r$/, ""))
+    .filter((l) => l.trim().length > 0);
+
+  let headerLine: string | null = null;
+  let headerSignature: string | null = null;
+  const existingRecordLines: string[] = [];
+
+  for (let i = 0; i < existingLines.length; i++) {
+    const line = existingLines[i]!;
+    if (i === 0 && isCancellationBatchHeaderLine(line)) {
+      headerLine = line;
+      headerSignature = computeHeaderSignature(line);
+      continue;
+    }
+    if (headerLine && isCancellationBatchHeaderLine(line, headerSignature)) {
+      continue;
+    }
+    existingRecordLines.push(line);
+  }
+
+  let idColIndex = detectIdColumnIndex(headerLine);
+  const seenKeys = new Set<string>();
+  const finalRecords: string[] = [];
+
+  for (const line of existingRecordLines) {
+    const key = getCancellationRecordKey(line, idColIndex);
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      finalRecords.push(line);
+    }
+  }
+
+  let headerRepeatedAndRemoved = false;
+  let addedRecordCount = 0;
+  let duplicateRecordCount = 0;
+
+  for (let i = 0; i < incomingLines.length; i++) {
+    const line = incomingLines[i]!;
+    if (isCancellationBatchHeaderLine(line, headerSignature)) {
+      if (!headerLine) {
+        headerLine = line.replace(/\t+$/, "");
+        headerSignature = computeHeaderSignature(headerLine);
+        idColIndex = detectIdColumnIndex(headerLine);
+      } else {
+        headerRepeatedAndRemoved = true;
+      }
+      continue;
+    }
+
+    const key = getCancellationRecordKey(line, idColIndex);
+    if (seenKeys.has(key)) {
+      duplicateRecordCount += 1;
+      continue;
+    }
+
+    seenKeys.add(key);
+    finalRecords.push(line);
+    addedRecordCount += 1;
+  }
+
+  const allLines = headerLine ? [headerLine, ...finalRecords] : finalRecords;
+
+  return {
+    mergedText: allLines.join("\n"),
+    headerLine,
+    headerRepeatedAndRemoved,
+    addedRecordCount,
+    duplicateRecordCount,
+    totalRecordCount: finalRecords.length,
+  };
+}

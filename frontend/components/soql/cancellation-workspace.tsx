@@ -20,7 +20,11 @@ import {
   type NonNamoAlgo3Result,
   type ParsedFailedResult,
 } from "@/lib/cancellation-algo";
-import { type CancellationExecutionRow } from "@/lib/soql-generator-utils";
+import {
+  inspectCancellationStoredData,
+  type CancellationBatchPasteEntry,
+  type CancellationExecutionRow,
+} from "@/lib/soql-generator-utils";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -29,11 +33,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Database,
   Download,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   FileText,
   Filter,
   GitCompare,
+  Layers,
   Search,
   Sparkles,
   Trash2,
@@ -56,6 +64,7 @@ export function CancellationWorkspace({
   cancellationExecutionBatchIndex,
   setCancellationExecutionBatchIndex,
   cancellationExecutionInput,
+  cancellationPastedBatches = [],
   cancellationResultBatchCount,
   cancellationStoredRows,
   parsedTickets,
@@ -90,6 +99,7 @@ export function CancellationWorkspace({
   setShowCancellationHandoverModal,
   handleClearCancellationBatches,
   handleCancellationResultPaste,
+  handleMergeCancellationBatchText,
   handleCancellationResultInputChange,
   handleCopyMissingTickets,
   handleGenerateMissingAuditQuery,
@@ -103,6 +113,7 @@ export function CancellationWorkspace({
   cancellationExecutionBatchIndex: number;
   setCancellationExecutionBatchIndex: React.Dispatch<React.SetStateAction<number>>;
   cancellationExecutionInput: string;
+  cancellationPastedBatches?: CancellationBatchPasteEntry[];
   cancellationResultBatchCount: number;
   cancellationStoredRows: CancellationExecutionRow[];
   parsedTickets: string[];
@@ -137,6 +148,7 @@ export function CancellationWorkspace({
   setShowCancellationHandoverModal: React.Dispatch<React.SetStateAction<boolean>>;
   handleClearCancellationBatches: () => void;
   handleCancellationResultPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  handleMergeCancellationBatchText?: (pastedText: string) => void;
   handleCancellationResultInputChange: (value: string) => void;
   handleCopyMissingTickets: () => void;
   handleGenerateMissingAuditQuery: () => void;
@@ -147,6 +159,14 @@ export function CancellationWorkspace({
 }) {
   const isNamo = cancellationType === "NAMO";
   const isCco = cancellationType === "CCO";
+  const [pasteBoxValue, setPasteBoxValue] = React.useState("");
+  const [showStoredRawData, setShowStoredRawData] = React.useState(false);
+  const pasteTextareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+  const storedDataSummary = React.useMemo(
+    () => inspectCancellationStoredData(cancellationExecutionInput),
+    [cancellationExecutionInput]
+  );
 
   const copyTicketArray = (tickets: string[], label: string) => {
     const clean = tickets.filter(Boolean);
@@ -411,9 +431,11 @@ export function CancellationWorkspace({
               <CardTitle className="text-lg md:text-xl font-black tracking-tight leading-tight text-foreground">
                 {cancellationType === "Account Check" ? "Account Check SOQL Results" : "Paste SOQL Result Batch"}
               </CardTitle>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-black uppercase tracking-widest whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
-                  {cancellationResultBatchCount} BATCH{cancellationResultBatchCount === 1 ? "" : "ES"}
+                  {cancellationPastedBatches.length > 0
+                    ? `${cancellationPastedBatches.length}${cancellationQueryBatches.length > 0 ? ` / ${cancellationQueryBatches.length}` : ""} PASTED`
+                    : `${cancellationResultBatchCount} BATCH${cancellationResultBatchCount === 1 ? "" : "ES"}`}
                 </span>
                 <Button
                   variant="outline"
@@ -430,7 +452,11 @@ export function CancellationWorkspace({
                     variant="ghost"
                     size="sm"
                     className="h-7 px-2 text-[10px] font-bold text-rose-500 hover:bg-rose-500/10 rounded-lg transition-colors gap-1"
-                    onClick={handleClearCancellationBatches}
+                    onClick={() => {
+                      setPasteBoxValue("");
+                      setShowStoredRawData(false);
+                      handleClearCancellationBatches();
+                    }}
                     title="Clear all parsed results and stored batches"
                   >
                     <Trash2 className="h-3 w-3" /> Clear
@@ -441,19 +467,131 @@ export function CancellationWorkspace({
           </CardHeader>
 
           <CardContent className="p-6 pt-5 flex-1 flex flex-col min-h-0 gap-4 relative z-10">
-            <div className="relative flex-1 flex flex-col min-h-[220px]">
-              <AnimatedStepPlaceholder
-                text="Paste Salesforce SOQL result here..."
-                visible={!cancellationExecutionInput}
-              />
-              <Textarea
-                placeholder=""
-                className="relative z-20 flex-1 font-mono text-xs leading-relaxed rounded-xl border-transparent bg-transparent focus-visible:ring-0 focus-visible:border-transparent shadow-none p-4 resize-y min-h-[220px]"
-                value={cancellationExecutionInput}
-                onPaste={handleCancellationResultPaste}
-                onChange={(event) => handleCancellationResultInputChange(event.target.value)}
-              />
+            {/* Salesforce Inspector Data Import Style Rectangle */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <label
+                  htmlFor="step3-inspector-data-paste"
+                  className="text-xs font-semibold text-slate-700 dark:text-slate-200 tracking-tight cursor-pointer"
+                >
+                  Data
+                </label>
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {storedDataSummary.recordCount === 0
+                    ? cancellationQueryBatches.length > 1
+                      ? `Click rectangle & Ctrl+V Batch 1 of ${cancellationQueryBatches.length}`
+                      : "Click rectangle & Ctrl+V Salesforce Inspector export"
+                    : `Click rectangle again to append Batch ${cancellationPastedBatches.length + 1} (header kept once)`}
+                </span>
+              </div>
+
+              <div
+                onClick={() => pasteTextareaRef.current?.focus()}
+                className="relative group/paste cursor-text"
+              >
+                <Textarea
+                  id="step3-inspector-data-paste"
+                  ref={pasteTextareaRef}
+                  placeholder="Paste data here"
+                  value={pasteBoxValue}
+                  onPaste={(event) => {
+                    setPasteBoxValue("");
+                    handleCancellationResultPaste(event);
+                  }}
+                  onChange={(event) => {
+                    const nextVal = event.target.value;
+                    if (!nextVal) {
+                      setPasteBoxValue("");
+                      return;
+                    }
+                    if (nextVal.includes("\n") || nextVal.includes("\t")) {
+                      if (handleMergeCancellationBatchText) {
+                        handleMergeCancellationBatchText(nextVal);
+                      } else {
+                        handleCancellationResultInputChange(nextVal);
+                      }
+                      setPasteBoxValue("");
+                      return;
+                    }
+                    setPasteBoxValue(nextVal);
+                  }}
+                  className="min-h-[96px] w-full rounded-xl border border-slate-400/75 dark:border-white/25 bg-white/85 dark:bg-black/30 px-4 py-3 text-sm font-sans text-foreground placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-500/20 shadow-xs resize-y transition-all"
+                />
+              </div>
             </div>
+
+            {/* Stored Multi-Batch Backend Merge Summary & Optional Raw Inspector */}
+            {cancellationExecutionInput.trim().length > 0 && (
+              <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.1] bg-slate-50/75 dark:bg-black/25 p-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-[10px] font-bold">
+                      <Database className="h-3 w-3" />
+                      {storedDataSummary.headerLine ? "1 Header Stored" : "Headerless Rows"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25 text-[10px] font-bold font-mono">
+                      <Layers className="h-3 w-3" />
+                      {storedDataSummary.recordCount} Records Combined
+                    </span>
+                    {cancellationPastedBatches.map((batch) => (
+                      <span
+                        key={batch.batchNumber}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/80 dark:bg-white/[0.06] border border-border/70 text-[10px] font-semibold text-muted-foreground"
+                        title={`Batch ${batch.batchNumber} pasted at ${batch.timestamp}${batch.headerRemoved ? " (repeated header skipped)" : ""}`}
+                      >
+                        B{batch.batchNumber}: +{batch.addedCount}
+                        {batch.headerRemoved ? " (header skipped)" : ""}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        handleCopy(cancellationExecutionInput);
+                      }}
+                      className="h-7 px-2.5 text-[10px] font-bold rounded-lg gap-1"
+                      title="Copy combined backend TSV (1 header + all merged batches)"
+                    >
+                      <Copy className="h-3 w-3" />
+                      Copy Stored ({storedDataSummary.recordCount})
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowStoredRawData((prev) => !prev)}
+                      className="h-7 px-2.5 text-[10px] font-bold rounded-lg gap-1"
+                      title="Inspect or manually edit the combined backend data"
+                    >
+                      {showStoredRawData ? (
+                        <>
+                          <EyeOff className="h-3 w-3" />
+                          Hide Stored
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3 w-3" />
+                          View Stored
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+
+                {showStoredRawData && (
+                  <Textarea
+                    value={cancellationExecutionInput}
+                    onChange={(event) => handleCancellationResultInputChange(event.target.value)}
+                    className="min-h-[160px] max-h-[260px] w-full rounded-xl border border-border/80 dark:border-white/10 bg-white dark:bg-[#05070c] p-3 font-mono text-[11px] leading-relaxed text-foreground resize-y"
+                    aria-label="Stored merged cancellation data"
+                  />
+                )}
+              </div>
+            )}
 
             {((isNamo && namoAlgo2Result.allRecords.length > 0) ||
               (cancellationType === "NON NAMO" && nonNamoAlgo3Result.allRecords.length > 0) ||
@@ -1274,7 +1412,7 @@ export function CancellationWorkspace({
                                           ? "text-purple-600 dark:text-purple-400"
                                           : row.status === "On Hold"
                                             ? "text-amber-600 dark:text-amber-400"
-                                            : row.status === "Canceled"
+                                            : row.status === "Canceled" || row.status === "Cancelled"
                                               ? "text-rose-600 dark:text-rose-400"
                                               : "text-slate-600 dark:text-slate-400"
                                     )}
@@ -1288,7 +1426,7 @@ export function CancellationWorkspace({
                                             ? "bg-purple-400 shadow-[0_0_6px_rgba(192,132,252,0.8)]"
                                             : row.status === "On Hold"
                                               ? "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
-                                              : row.status === "Canceled"
+                                              : row.status === "Canceled" || row.status === "Cancelled"
                                                 ? "bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.8)]"
                                                 : "bg-slate-400"
                                       )}

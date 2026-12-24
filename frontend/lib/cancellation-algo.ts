@@ -599,7 +599,7 @@ function mergeAutoPmsRows(
 }
 
 function buildStandardExceptionSections<
-  P extends { ticket: string; parentWorkOrderId?: string; parentTicket?: string; parentId?: string }
+  P extends { ticket: string; parentWorkOrderId?: string; parentTicket?: string; parentId?: string; status?: string }
 >(options: {
   mrTickets?: string[];
   parentRows?: P[];
@@ -612,6 +612,7 @@ function buildStandardExceptionSections<
   failedModeLabel?: string;
   unclassifiedTickets?: string[];
   nonPmsTickets?: string[];
+  canceledTickets?: string[];
   completedTickets?: string[];
 }): MailSectionItem[] {
   const sections: MailSectionItem[] = [];
@@ -627,6 +628,7 @@ function buildStandardExceptionSections<
     failedModeLabel = "",
     unclassifiedTickets = [],
     nonPmsTickets = [],
+    canceledTickets = [],
     completedTickets = [],
   } = options;
 
@@ -641,7 +643,10 @@ function buildStandardExceptionSections<
     );
   }
   if (parentRows.length > 0) {
-    sections.push(buildParentLinkedExceptionSection(parentRows));
+    const parentSection = buildParentLinkedExceptionSection(parentRows);
+    if (parentSection) {
+      sections.push(parentSection);
+    }
   }
   const approvalItem = buildCombinedApprovalExceptionSection({
     lockedTickets,
@@ -685,16 +690,6 @@ function buildStandardExceptionSections<
       })
     );
   }
-  if (unclassifiedTickets.length > 0) {
-    sections.push(
-      buildTicketListSection({
-        title: `Unverified / Blank Group Tickets (Total: ${unclassifiedTickets.length})`,
-        subtitle: "The following ticket(s) have a blank or unknown account group and cannot be processed until verified:",
-        tickets: unclassifiedTickets,
-        statusValue: "Unverified / Blank Group",
-      })
-    );
-  }
   if (nonPmsTickets.length > 0) {
     sections.push(
       buildTicketListSection({
@@ -706,6 +701,16 @@ function buildStandardExceptionSections<
       })
     );
   }
+  if (canceledTickets.length > 0) {
+    sections.push(
+      buildTicketListSection({
+        title: `Already Canceled Tickets (Total: ${canceledTickets.length})`,
+        subtitle: "The following ticket(s) are already in Canceled status:",
+        tickets: canceledTickets,
+        statusValue: "Canceled",
+      })
+    );
+  }
   if (completedTickets.length > 0) {
     sections.push(
       buildTicketListSection({
@@ -713,6 +718,17 @@ function buildStandardExceptionSections<
         subtitle: "The following ticket(s) are already in Completed status:",
         tickets: completedTickets,
         statusValue: "Completed",
+      })
+    );
+  }
+  // Last step: Blank / unknown Account.Group__c tickets held for verification
+  if (unclassifiedTickets.length > 0) {
+    sections.push(
+      buildTicketListSection({
+        title: `Unverified / Blank Group Tickets (Total: ${unclassifiedTickets.length})`,
+        subtitle: "The following ticket(s) have a blank or unknown account group and cannot be processed until verified:",
+        tickets: unclassifiedTickets,
+        statusValue: "Unverified / Blank Group",
       })
     );
   }
@@ -747,8 +763,16 @@ export function renderHtmlBox(
 }
 
 function buildParentLinkedExceptionSection<
-  T extends { ticket: string; parentWorkOrderId?: string; parentTicket?: string; parentId?: string }
->(rows: T[]): MailSectionItem {
+  T extends { ticket: string; parentWorkOrderId?: string; parentTicket?: string; parentId?: string; status?: string }
+>(rows: T[]): MailSectionItem | null {
+  const activeRows = rows.filter((r) => isActiveChildBlkRow(r));
+  if (activeRows.length === 0) return null;
+
+  const getParentLabel = (r: T): string => {
+    const link = resolveParentLink(r.parentWorkOrderId ?? r.parentId, r.parentTicket);
+    return link.parentIdentifier || "";
+  };
+
   const subtitle =
     "The following ticket(s) are linked to a Parent / BLK ticket and cannot be cancelled individually:";
   const columns: MailTableColumn<T>[] = [
@@ -756,26 +780,26 @@ function buildParentLinkedExceptionSection<
     {
       header: "Linked BLK / Parent Ticket",
       mono: true,
-      value: (r) => r.parentTicket || r.parentWorkOrderId || r.parentId || "—",
+      value: (r) => getParentLabel(r),
     },
   ];
-  const postItemsText = rows
+  const postItemsText = activeRows
     .map(
       (r, idx) =>
-        `${idx + 1}. PMS Ticket: ${r.ticket}\n   ↳ Linked BLK/Parent Ticket: ${r.parentTicket || r.parentWorkOrderId || r.parentId || "—"}`
+        `${idx + 1}. PMS Ticket: ${r.ticket}\n   ↳ Linked BLK/Parent Ticket: ${getParentLabel(r)}`
     )
     .join("\n\n");
-  const postItemsHtml = rows
+  const postItemsHtml = activeRows
     .map(
       (r, idx) =>
-        `<p style="margin: 4px 0 6px 0;">${idx + 1}. PMS Ticket: <strong>${escapeMailHtml(r.ticket)}</strong><br/>&nbsp;&nbsp;&nbsp;↳ Linked BLK/Parent Ticket: <strong>${escapeMailHtml(r.parentTicket || r.parentWorkOrderId || r.parentId || "—")}</strong></p>`
+        `<p style="margin: 4px 0 6px 0;">${idx + 1}. PMS Ticket: <strong>${escapeMailHtml(r.ticket)}</strong><br/>&nbsp;&nbsp;&nbsp;↳ Linked BLK/Parent Ticket: <strong>${escapeMailHtml(getParentLabel(r))}</strong></p>`
     )
     .join("");
   return {
-    title: `Parent / BLK Ticket Linked (Total: ${rows.length})`,
+    title: `Parent / BLK Ticket Linked (Total: ${activeRows.length})`,
     subtitle,
-    mailTextBody: `${subtitle}\n${renderMarkdownDataTable(rows, columns)}`,
-    mailHtmlBody: `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(subtitle)}</p>${renderMailDataTable(rows, columns)}`,
+    mailTextBody: `${subtitle}\n${renderMarkdownDataTable(activeRows, columns)}`,
+    mailHtmlBody: `<p style="margin: 2px 0 6px 0; font-size: 12px; color: inherit;">${escapeMailHtml(subtitle)}</p>${renderMailDataTable(activeRows, columns)}`,
     postTextBody: `${subtitle}\n${postItemsText}`,
     postHtmlBody: `<p style="margin: 4px 0 6px 0;">${escapeMailHtml(subtitle)}</p>${postItemsHtml}`,
   };
@@ -1319,70 +1343,329 @@ export function classifyNamoAccountGroup(rawGroup?: string | null): {
   return { category: "NON-NAMO", normalizedGroup: clean };
 }
 
-/**
- * Smart heuristic to check if a Parent WorkOrder is present.
- * Inspects both ParentWorkOrderId and ParentTicket (e.g. BLK... ticket).
- * Correctly distinguishes null/empty/dummy representations in Salesforce exports.
- */
-export function isParentWorkOrderPresent(
+function isDummyParentValue(raw: string): boolean {
+  const lower = raw.toLowerCase();
+  return (
+    !raw ||
+    lower === "null" ||
+    lower === "undefined" ||
+    lower === "none" ||
+    lower === "na" ||
+    lower === "n/a" ||
+    lower === "-" ||
+    lower === "—" ||
+    lower === "–" ||
+    lower === "_" ||
+    lower === "workorder" ||
+    lower === "[workorder]" ||
+    lower === "account" ||
+    lower === "[account]" ||
+    lower === "blank" ||
+    lower === "unknown" ||
+    lower === "false" ||
+    lower === "true" ||
+    /^0+$/.test(raw) ||
+    /^0{15}(?:aaa)?$/i.test(raw) ||
+    raw.toUpperCase().startsWith("02I")
+  );
+}
+
+function cleanParentTicketValue(rawVal?: string | null): string | undefined {
+  if (!rawVal) return undefined;
+  const rawTicket = String(rawVal).trim();
+  if (!rawTicket || /\s/.test(rawTicket) || !/\d/.test(rawTicket) || isEntityLockedError(rawTicket)) {
+    return undefined;
+  }
+  const cleaned = cleanTicketToken(rawTicket);
+  if (!cleaned || cleaned.length < 4 || isDummyParentValue(cleaned)) {
+    return undefined;
+  }
+  return cleaned;
+}
+
+function cleanParentIdValue(rawVal?: string | null): string | undefined {
+  if (!rawVal) return undefined;
+  const raw = String(rawVal)
+    .replace(/['"\s\u00A0\u200B\uFEFF[\]]+/g, "")
+    .trim();
+  if (!raw || raw.length < 5 || !/\d/.test(raw) || isEntityLockedError(raw) || isDummyParentValue(raw)) {
+    return undefined;
+  }
+  return raw;
+}
+
+function resolveParentLink(
   parentWorkOrderId?: string | null,
-  parentTicket?: string | null
-): { hasParent: boolean; parentIdentifier?: string } {
-  // Check parent ticket first (e.g. BLK25113030694566 or another parent ticket number)
-  if (parentTicket && String(parentTicket).trim()) {
-    const rawTicket = String(parentTicket).trim();
-    // A ticket cannot have spaces and must contain digits
-    if (!/\s/.test(rawTicket) && /\d/.test(rawTicket)) {
-      const ptClean = cleanTicketToken(rawTicket);
-      if (
-        ptClean &&
-        ptClean !== "NULL" &&
-        ptClean !== "UNDEFINED" &&
-        ptClean !== "NONE" &&
-        ptClean !== "NA" &&
-        ptClean !== "-" &&
-        ptClean !== "—" &&
-        ptClean !== "[WORKORDER]" &&
-        ptClean !== "WORKORDER" &&
-        ptClean.length >= 4 &&
-        !ptClean.toUpperCase().startsWith("02I")
-      ) {
-        return { hasParent: true, parentIdentifier: ptClean };
+  parentTicket?: string | null,
+  parentWorkOrderRel?: string | null
+): {
+  hasParent: boolean;
+  parentWorkOrderId?: string;
+  parentTicket?: string;
+  parentIdentifier?: string;
+} {
+  let cleanId = cleanParentIdValue(parentWorkOrderId);
+  let cleanTicket = cleanParentTicketValue(parentTicket);
+
+  if (parentWorkOrderRel && String(parentWorkOrderRel).trim()) {
+    const relIdCandidate = cleanParentIdValue(parentWorkOrderRel);
+    if (relIdCandidate && /^0WO/i.test(relIdCandidate) && SF_ID_REGEX.test(relIdCandidate)) {
+      if (!cleanId) cleanId = relIdCandidate;
+    } else {
+      const relTicketCandidate = cleanParentTicketValue(parentWorkOrderRel);
+      if (relTicketCandidate && !cleanTicket) {
+        cleanTicket = relTicketCandidate;
       }
     }
   }
 
-  // Check parentWorkOrderId (e.g. 0WONy00000MkzWsOAJ)
-  if (parentWorkOrderId && String(parentWorkOrderId).trim()) {
-    const raw = String(parentWorkOrderId)
-      .replace(/['"\s\u00A0\u200B\uFEFF[\]]+/g, "")
-      .trim();
-    const lower = raw.toLowerCase();
-    if (
-      raw &&
-      lower !== "null" &&
-      lower !== "undefined" &&
-      lower !== "none" &&
-      lower !== "na" &&
-      lower !== "n/a" &&
-      lower !== "-" &&
-      lower !== "—" &&
-      lower !== "–" &&
-      lower !== "_" &&
-      lower !== "workorder" &&
-      lower !== "[workorder]" &&
-      lower !== "false" &&
-      lower !== "true" &&
-      lower !== "000000000000000aaa" &&
-      raw.length >= 5 &&
-      /\d/.test(raw) &&
-      !raw.toUpperCase().startsWith("02I")
-    ) {
-      return { hasParent: true, parentIdentifier: raw };
+  // If cleanId was actually populated with a BLK/ticket string, keep ticket cleanly in parentTicket
+  if (cleanId && !SF_ID_REGEX.test(cleanId) && !cleanTicket) {
+    cleanTicket = cleanParentTicketValue(cleanId);
+    if (cleanTicket && /^BLK/i.test(cleanTicket)) {
+      cleanId = undefined;
     }
   }
 
-  return { hasParent: false };
+  const parentIdentifier = cleanTicket || cleanId;
+  return {
+    hasParent: Boolean(parentIdentifier),
+    parentWorkOrderId: cleanId,
+    parentTicket: cleanTicket,
+    parentIdentifier,
+  };
+}
+
+/**
+ * Smart heuristic to check if a Parent WorkOrder is present.
+ * Inspects ParentWorkOrderId, ParentTicket (e.g. BLK... ticket), and optional ParentWorkOrder relation column.
+ * Correctly distinguishes null/empty/dummy representations in Salesforce exports.
+ */
+export function isParentWorkOrderPresent(
+  parentWorkOrderId?: string | null,
+  parentTicket?: string | null,
+  parentWorkOrderRel?: string | null
+): { hasParent: boolean; parentIdentifier?: string } {
+  const link = resolveParentLink(parentWorkOrderId, parentTicket, parentWorkOrderRel);
+  return {
+    hasParent: link.hasParent,
+    parentIdentifier: link.parentIdentifier,
+  };
+}
+
+function parseBooleanFlag(value?: string | null): boolean {
+  if (!value) return false;
+  const v = String(value).trim().toLowerCase();
+  return v === "true" || v === "1" || v === "yes";
+}
+
+function collectTerminalParentKeys(
+  rows: { ticket?: string; id?: string; status?: string }[]
+): Set<string> {
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (!isStatusCompletedOrCanceled(row.status).isCompletedOrCanceled) continue;
+    const tkt = cleanTicketToken(row.ticket);
+    if (tkt) keys.add(tkt);
+    const rawId = (row.id || "").trim().toLowerCase();
+    if (rawId && SF_ID_REGEX.test(rawId)) {
+      keys.add(rawId);
+      if (rawId.length >= 15) keys.add(rawId.substring(0, 15));
+    }
+  }
+  return keys;
+}
+
+function isActiveChildBlkRow(
+  row: { parentWorkOrderId?: string; parentId?: string; parentTicket?: string; status?: string },
+  terminalParentKeys?: Set<string>
+): boolean {
+  const link = resolveParentLink(row.parentWorkOrderId ?? row.parentId, row.parentTicket);
+  if (!link.hasParent) return false;
+  if (isStatusCompletedOrCanceled(row.status).isCompletedOrCanceled) return false;
+  if (terminalParentKeys && terminalParentKeys.size > 0) {
+    if (link.parentTicket && terminalParentKeys.has(cleanTicketToken(link.parentTicket))) {
+      return false;
+    }
+    if (link.parentWorkOrderId) {
+      const idLower = link.parentWorkOrderId.trim().toLowerCase();
+      if (
+        terminalParentKeys.has(idLower) ||
+        (idLower.length >= 15 && terminalParentKeys.has(idLower.substring(0, 15)))
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+interface CancellationHeaderColumnMap {
+  ticketCol: number;
+  groupCol: number;
+  accountNameCol: number;
+  idCol: number;
+  assetIdCol: number;
+  statusCol: number;
+  fgrCol: number;
+  parentWorkOrderIdCol: number;
+  parentTicketCol: number;
+  parentWorkOrderRelCol: number;
+  isApprovalCol: number;
+  isMrCol: number;
+}
+
+function createEmptyCancellationHeaderMap(): CancellationHeaderColumnMap {
+  return {
+    ticketCol: -1,
+    groupCol: -1,
+    accountNameCol: -1,
+    idCol: -1,
+    assetIdCol: -1,
+    statusCol: -1,
+    fgrCol: -1,
+    parentWorkOrderIdCol: -1,
+    parentTicketCol: -1,
+    parentWorkOrderRelCol: -1,
+    isApprovalCol: -1,
+    isMrCol: -1,
+  };
+}
+
+function mapCancellationHeaderColumns(
+  lowerTokens: string[],
+  current: CancellationHeaderColumnMap
+): void {
+  lowerTokens.forEach((token, idx) => {
+    if (!token) return;
+    if (
+      token.includes("parentworkorder.ticket") ||
+      (token.includes("parent") && (token.includes("ticket") || token.includes("casenumber") || token.includes("number")))
+    ) {
+      current.parentTicketCol = idx;
+    } else if (
+      token === "parentworkorderid" ||
+      (token.includes("parent") && token.includes("id") && !token.includes("ticket") && !token.includes("asset"))
+    ) {
+      current.parentWorkOrderIdCol = idx;
+    } else if (
+      token === "parentworkorder" ||
+      token === "parentworkorder.name" ||
+      token === "parentworkorder__r" ||
+      (token.includes("parent") && token.includes("workorder") && !token.includes("id") && !token.includes("ticket"))
+    ) {
+      current.parentWorkOrderRelCol = idx;
+    } else if (
+      token === "ticket_number_read_only__c" ||
+      ((token.includes("ticket") || token.includes("casenumber") || token === "number") && !token.includes("parent"))
+    ) {
+      if (current.ticketCol === -1 || token === "ticket_number_read_only__c") {
+        current.ticketCol = idx;
+      }
+    } else if (
+      !token.includes("parent") &&
+      (token === "account.group__c" ||
+        token.includes("account.group") ||
+        token === "group__c" ||
+        token === "group" ||
+        token.includes("group"))
+    ) {
+      if (
+        current.groupCol === -1 ||
+        token === "account.group__c" ||
+        token.includes("account.group")
+      ) {
+        current.groupCol = idx;
+      }
+    } else if (token.includes("fgr_approved_reject") || token.includes("fgr") || token.includes("crbf")) {
+      current.fgrCol = idx;
+    } else if (token === "assetid" || token.includes("assetid")) {
+      current.assetIdCol = idx;
+    } else if (
+      !token.includes("parent") &&
+      !token.includes("group") &&
+      !token.includes("id") &&
+      (token.includes("account") || token.includes("customer"))
+    ) {
+      if (current.accountNameCol === -1 || token.includes(".name")) {
+        current.accountNameCol = idx;
+      }
+    } else if (
+      token === "id" ||
+      token === "workorderid" ||
+      (token.endsWith(".id") && !token.includes("parent") && !token.includes("asset"))
+    ) {
+      if (current.idCol === -1 || token === "id") {
+        current.idCol = idx;
+      }
+    } else if (
+      (token === "status" || token === "workorder.status" || token === "status__c") &&
+      !token.includes("fgr") &&
+      !token.includes("crbf") &&
+      !token.includes("approval")
+    ) {
+      current.statusCol = idx;
+    } else if (
+      token === "is_approval_sent__c" ||
+      token === "is_approval_send_c" ||
+      token === "is_approval_sent" ||
+      token === "is_approval_send" ||
+      token.includes("approval_sent") ||
+      token.includes("approval_send") ||
+      token.includes("is_approval")
+    ) {
+      current.isApprovalCol = idx;
+    } else if (
+      token === "is_mr_created__c" ||
+      token === "is_mr_created" ||
+      token.includes("mr_created") ||
+      token.includes("is_mr")
+    ) {
+      current.isMrCol = idx;
+    }
+  });
+}
+
+function splitCancellationLines(input: string): string[] {
+  return input
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\r$/, ""))
+    .filter((l) => l.trim().length > 0);
+}
+
+function isCancellationHeaderRow(
+  rawTokens: string[],
+  lowerTokens: string[],
+  includeApprovalKeyword: boolean = false
+): boolean {
+  const firstRaw = (rawTokens[0] || "").trim();
+  if (firstRaw.startsWith("[") && firstRaw.endsWith("]")) {
+    return false;
+  }
+  const hasDataRecord = lowerTokens.some(
+    (t) =>
+      /^[a-z]\d{6,}$/i.test(t) ||
+      /^blk\d{5,}$/i.test(t) ||
+      /^0wo[a-z0-9]{12,15}$/i.test(t) ||
+      /^02i[a-z0-9]{12,15}$/i.test(t) ||
+      SF_ID_REGEX.test(t)
+  );
+  if (hasDataRecord) return false;
+  return lowerTokens.some(
+    (t) =>
+      t === "ticket_number_read_only__c" ||
+      t === "parentworkorderid" ||
+      t === "parentworkorder" ||
+      t === "is_approval_sent__c" ||
+      t === "is_mr_created__c" ||
+      t === "account.group__c" ||
+      t.includes("fgr") ||
+      t === "status" ||
+      t === "workorder.status" ||
+      t === "ticket" ||
+      t === "casenumber" ||
+      (includeApprovalKeyword && t.includes("approval"))
+  );
 }
 
 /**
@@ -1447,7 +1730,7 @@ function cleanCell(cell?: string | null): string {
     .trim();
 }
 
-const SF_ID_REGEX = /^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/;
+const SF_ID_REGEX = /^(?=.*\d)[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/;
 
 /**
  * ALGO 2: Process Step 3 input for NAMO cancellation page
@@ -1490,17 +1773,8 @@ export function processAlgo2NamoClassification(
     };
   }
 
-  const lines = input.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
-  let ticketCol = -1;
-  let groupCol = -1;
-  let accountNameCol = -1;
-  let idCol = -1;
-  let statusCol = -1;
-  let fgrCol = -1;
-  let parentWorkOrderIdCol = -1;
-  let parentTicketCol = -1;
-  let isApprovalCol = -1;
-  let isMrCol = -1;
+  const lines = splitCancellationLines(input);
+  const colMap = createEmptyCancellationHeaderMap();
 
   const records: NamoTicketItem[] = [];
   const seenTickets = new Set<string>();
@@ -1510,7 +1784,7 @@ export function processAlgo2NamoClassification(
     if (!line) continue;
 
     // Check if markdown table divider line (|---|---|)
-    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line)) {
+    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line.trim())) {
       continue;
     }
 
@@ -1533,95 +1807,11 @@ export function processAlgo2NamoClassification(
     }
 
     const lowerTokens = rawTokens.map((t) => t.toLowerCase().replace(/[^a-z0-9_.]/g, ""));
-
-    // Check if header row (must not contain live ticket numbers or record IDs)
-    const hasDataRecord = lowerTokens.some(
-      (t) =>
-        /^[a-z]\d{6,}$/i.test(t) ||
-        /^0wo[a-z0-9]{12,15}$/i.test(t) ||
-        /^02i[a-z0-9]{12,15}$/i.test(t)
-    );
-
-    const isHeader =
-      !hasDataRecord &&
-      lowerTokens.some(
-        (t) =>
-          t === "ticket_number_read_only__c" ||
-          t === "parentworkorderid" ||
-          t === "parentworkorder" ||
-          t === "is_approval_sent__c" ||
-          t === "is_mr_created__c" ||
-          t === "account.group__c" ||
-          t.includes("fgr") ||
-          t === "status" ||
-          t === "workorder.status" ||
-          t === "ticket" ||
-          t === "casenumber"
-      );
+    const isHeader = isCancellationHeaderRow(rawTokens, lowerTokens);
 
     if (isHeader) {
-      if (ticketCol === -1) {
-        lowerTokens.forEach((token, idx) => {
-          if (
-            token.includes("parentworkorder.ticket") ||
-            (token.includes("parent") && (token.includes("ticket") || token.includes("casenumber") || token.includes("number")))
-          ) {
-            parentTicketCol = idx;
-          } else if (
-            token === "parentworkorderid" ||
-            (token.includes("parent") && (token.includes("id") || token.includes("workorder"))) &&
-            !token.includes("ticket")
-          ) {
-            parentWorkOrderIdCol = idx;
-          } else if (
-            token === "ticket_number_read_only__c" ||
-            ((token.includes("ticket") || token.includes("casenumber") || token === "number") && !token.includes("parent"))
-          ) {
-            if (ticketCol === -1 || token === "ticket_number_read_only__c") {
-              ticketCol = idx;
-            }
-          } else if (token.includes("group") || token === "account.group__c") {
-            groupCol = idx;
-          } else if (token.includes("fgr") || token.includes("crbf")) {
-            fgrCol = idx;
-          } else if (
-            (token.includes("account") || token.includes("customer")) &&
-            !token.includes("group") &&
-            !token.includes("id")
-          ) {
-            accountNameCol = idx;
-          } else if (
-            token === "id" ||
-            (token.endsWith(".id") && !token.includes("parent")) ||
-            token === "workorderid"
-          ) {
-            if (idCol === -1) idCol = idx;
-          } else if (
-            (token === "status" || token === "workorder.status" || token === "status__c") &&
-            !token.includes("fgr") &&
-            !token.includes("crbf") &&
-            !token.includes("approval")
-          ) {
-            statusCol = idx;
-          } else if (
-            token === "is_approval_sent__c" ||
-            token === "is_approval_send_c" ||
-            token === "is_approval_sent" ||
-            token === "is_approval_send" ||
-            token.includes("approval_sent") ||
-            token.includes("approval_send") ||
-            token.includes("is_approval")
-          ) {
-            isApprovalCol = idx;
-          } else if (
-            token === "is_mr_created__c" ||
-            token === "is_mr_created" ||
-            token.includes("mr_created") ||
-            token.includes("is_mr")
-          ) {
-            isMrCol = idx;
-          }
-        });
+      if (colMap.ticketCol === -1) {
+        mapCancellationHeaderColumns(lowerTokens, colMap);
       }
       continue;
     }
@@ -1634,27 +1824,29 @@ export function processAlgo2NamoClassification(
     let fgr = "";
     let parentWorkOrderId = "";
     let parentTicket = "";
+    let parentWorkOrderRel = "";
     let isApprovalSent = false;
     let isMrCreated = false;
 
-    if (ticketCol !== -1 && rawTokens[ticketCol]) {
-      ticket = cleanTicketToken(rawTokens[ticketCol]);
-      if (groupCol !== -1 && rawTokens[groupCol]) rawGroup = rawTokens[groupCol] || "";
-      if (accountNameCol !== -1 && rawTokens[accountNameCol]) accountName = rawTokens[accountNameCol] || "";
-      if (idCol !== -1 && rawTokens[idCol]) sfId = rawTokens[idCol] || "";
-      if (fgrCol !== -1 && rawTokens[fgrCol]) fgr = rawTokens[fgrCol] || "";
-      if (statusCol !== -1 && rawTokens[statusCol]) status = rawTokens[statusCol] || "";
-      if (parentWorkOrderIdCol !== -1 && rawTokens[parentWorkOrderIdCol]) parentWorkOrderId = rawTokens[parentWorkOrderIdCol] || "";
-      if (parentTicketCol !== -1 && rawTokens[parentTicketCol]) parentTicket = rawTokens[parentTicketCol] || "";
-      if (isApprovalCol !== -1 && rawTokens[isApprovalCol]) {
-        const v = (rawTokens[isApprovalCol] || "").toLowerCase().trim();
-        isApprovalSent = v === "true" || v === "1" || v === "yes";
+    if (colMap.ticketCol !== -1) {
+      ticket = cleanTicketToken(rawTokens[colMap.ticketCol]);
+      if (!ticket) continue;
+      if (colMap.groupCol !== -1 && rawTokens[colMap.groupCol]) rawGroup = rawTokens[colMap.groupCol] || "";
+      if (colMap.accountNameCol !== -1 && rawTokens[colMap.accountNameCol]) accountName = rawTokens[colMap.accountNameCol] || "";
+      if (colMap.idCol !== -1 && rawTokens[colMap.idCol]) sfId = rawTokens[colMap.idCol] || "";
+      if (colMap.fgrCol !== -1 && rawTokens[colMap.fgrCol]) fgr = rawTokens[colMap.fgrCol] || "";
+      if (colMap.statusCol !== -1 && rawTokens[colMap.statusCol]) status = rawTokens[colMap.statusCol] || "";
+      if (colMap.parentWorkOrderIdCol !== -1 && rawTokens[colMap.parentWorkOrderIdCol]) parentWorkOrderId = rawTokens[colMap.parentWorkOrderIdCol] || "";
+      if (colMap.parentTicketCol !== -1 && rawTokens[colMap.parentTicketCol]) parentTicket = rawTokens[colMap.parentTicketCol] || "";
+      if (colMap.parentWorkOrderRelCol !== -1 && rawTokens[colMap.parentWorkOrderRelCol]) parentWorkOrderRel = rawTokens[colMap.parentWorkOrderRelCol] || "";
+      if (colMap.isApprovalCol !== -1 && rawTokens[colMap.isApprovalCol]) {
+        isApprovalSent = parseBooleanFlag(rawTokens[colMap.isApprovalCol]);
       }
-      if (isMrCol !== -1 && rawTokens[isMrCol]) {
-        const v = (rawTokens[isMrCol] || "").toLowerCase().trim();
-        isMrCreated = v === "true" || v === "1" || v === "yes";
+      if (colMap.isMrCol !== -1 && rawTokens[colMap.isMrCol]) {
+        isMrCreated = parseBooleanFlag(rawTokens[colMap.isMrCol]);
       }
     } else {
+      let firstBlkToken = "";
       // Headerless fallback
       // 1. Detect Asset ID (02i...) index if present in rawTokens
       let assetIdx = -1;
@@ -1699,19 +1891,19 @@ export function processAlgo2NamoClassification(
         if (
           !hasSpaces &&
           hasDigits &&
+          (/^BLK\d+$/i.test(ct) || (upper.startsWith("BLK") && upper.length >= 5))
+        ) {
+          if (!firstBlkToken) firstBlkToken = ct;
+          if (!parentTicket) parentTicket = ct;
+        } else if (
+          !hasSpaces &&
+          hasDigits &&
           (/^[A-Za-z]\d{6,}$/i.test(ct) ||
-            /^BLK\d+$/i.test(ct) ||
             (/^[A-Za-z0-9_-]{7,}$/.test(ct) && !SF_ID_REGEX.test(ct)))
         ) {
           if (!ticket) {
             ticket = ct;
           } else if (!parentTicket) {
-            parentTicket = ct;
-          }
-        } else if (!hasSpaces && hasDigits && upper.startsWith("BLK") && upper.length >= 5) {
-          if (!ticket) {
-            ticket = ct;
-          } else {
             parentTicket = ct;
           }
         } else if (SF_ID_REGEX.test(token.replace(/['"]/g, "").trim())) {
@@ -1788,6 +1980,11 @@ export function processAlgo2NamoClassification(
         }
       }
 
+      if (!ticket && firstBlkToken) {
+        ticket = firstBlkToken;
+        if (parentTicket === firstBlkToken) parentTicket = "";
+      }
+
       // Space-separated line fallback: "A123456 NAMO ABC Enterprises"
       if (!ticket && line.trim()) {
         const spaceParts = line.trim().split(/\s+/);
@@ -1821,8 +2018,8 @@ export function processAlgo2NamoClassification(
     if (seenTickets.has(ticket)) continue;
     seenTickets.add(ticket);
 
-    // Smart heuristic check for Parent WorkOrder (checks parentWorkOrderId and parentTicket, handling dummy nulls)
-    const parentCheck = isParentWorkOrderPresent(parentWorkOrderId, parentTicket);
+    // Smart heuristic check for Parent WorkOrder (checks ParentWorkOrderId, ParentTicket, and ParentWorkOrder relation column)
+    const parentCheck = resolveParentLink(parentWorkOrderId, parentTicket, parentWorkOrderRel);
 
     // Smart heuristic check for Status (checks completed, canceled, closed, etc., while preserving cancellation requested)
     const statusCheck = isStatusCompletedOrCanceled(status);
@@ -1862,7 +2059,7 @@ export function processAlgo2NamoClassification(
     } else if (parentCheck.hasParent) {
       // Condition 3: ParentWorkOrderId or Parent Ticket is present -> Skip even if group is NAMO
       isEligible = false;
-      skipReason = `Parent WorkOrder present (${parentCheck.parentIdentifier || parentWorkOrderId || parentTicket})`;
+      skipReason = `Parent WorkOrder present (${parentCheck.parentIdentifier})`;
     } else if (category === "NON-NAMO") {
       // Condition 2: Start with A but group is NON-NAMO -> Skip (page is strictly for NAMO cancellations)
       isEligible = false;
@@ -1893,13 +2090,13 @@ export function processAlgo2NamoClassification(
     records.push({
       ticket,
       id: sfId || undefined,
-      accountGroupName: rawGroup.trim() || normalizedGroup,
+      accountGroupName: category === "UNCLASSIFIED" ? normalizedGroup : (rawGroup.trim() || normalizedGroup),
       accountGroupCategory: category,
       accountName: sanitizeAccountName(accountName),
       status: status || undefined,
       fgr: fgr || undefined,
-      parentWorkOrderId: parentCheck.hasParent ? (parentCheck.parentIdentifier || parentWorkOrderId || undefined) : undefined,
-      parentTicket: parentTicket || undefined,
+      parentWorkOrderId: parentCheck.hasParent ? parentCheck.parentWorkOrderId : undefined,
+      parentTicket: parentCheck.hasParent ? parentCheck.parentTicket : undefined,
       isChild: parentCheck.hasParent,
       isEligibleForCancellation: isEligible,
       isAutoPms,
@@ -1911,8 +2108,20 @@ export function processAlgo2NamoClassification(
   }
 
   // Collections per NAMO specifications
+  const terminalParentKeys = collectTerminalParentKeys(records);
   const allAutoPmsTickets = records.filter((r) => r.isAutoPms).map((r) => r.ticket);
-  const namoCancellationTickets = records.filter((r) => r.isEligibleForCancellation);
+  const namoCancellationTickets = records.filter(
+    (r) =>
+      r.isEligibleForCancellation &&
+      r.isAutoPms &&
+      r.accountGroupCategory === "NAMO" &&
+      !r.isChild &&
+      !isParentWorkOrderPresent(r.parentWorkOrderId, r.parentTicket).hasParent &&
+      !isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled &&
+      !r.isLocked &&
+      !r.isApprovalSent &&
+      !r.isMrCreated
+  );
   const nonNamoTickets = records.filter(
     (r) =>
       !r.isEligibleForCancellation &&
@@ -1926,7 +2135,7 @@ export function processAlgo2NamoClassification(
           !r.isChild))
   );
   const parentWorkOrderTickets = records.filter(
-    (r) => !r.isEligibleForCancellation && r.isChild
+    (r) => !r.isEligibleForCancellation && isActiveChildBlkRow(r, terminalParentKeys)
   );
   const completedOrCanceledTickets = records.filter(
     (r) => !r.isEligibleForCancellation && isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled
@@ -1934,7 +2143,10 @@ export function processAlgo2NamoClassification(
   const canceledTickets = completedOrCanceledTickets.filter((r) => isStatusCanceled(r.status));
   const completedTickets = completedOrCanceledTickets.filter((r) => !isStatusCanceled(r.status));
   const unclassifiedTickets = records.filter(
-    (r) => !r.isEligibleForCancellation && r.accountGroupCategory === "UNCLASSIFIED"
+    (r) =>
+      !r.isEligibleForCancellation &&
+      r.accountGroupCategory === "UNCLASSIFIED" &&
+      Boolean(r.skipReason?.includes("Unverified"))
   );
   const approvalPendingTickets = records.filter(
     (r) =>
@@ -2047,6 +2259,8 @@ export function processAlgo2NamoClassification(
         },
         unclassifiedTickets: unclassifiedTickets.map((t) => t.ticket),
         nonPmsTickets: nonAutoPmsTickets,
+        canceledTickets: canceledTickets.map((t) => t.ticket),
+        completedTickets: completedTickets.map((t) => t.ticket),
       });
 
       const assembled = assembleCancellationOutputs({
@@ -2182,17 +2396,8 @@ export function processAlgo3NonNamoClassification(
     };
   }
 
-  const lines = input.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
-  let ticketCol = -1;
-  let groupCol = -1;
-  let accountNameCol = -1;
-  let idCol = -1;
-  let statusCol = -1;
-  let fgrCol = -1;
-  let parentWorkOrderIdCol = -1;
-  let parentTicketCol = -1;
-  let isApprovalCol = -1;
-  let isMrCol = -1;
+  const lines = splitCancellationLines(input);
+  const colMap = createEmptyCancellationHeaderMap();
 
   const records: NonNamoTicketItem[] = [];
   const seenTickets = new Set<string>();
@@ -2202,7 +2407,7 @@ export function processAlgo3NonNamoClassification(
     if (!line) continue;
 
     // Check if markdown table divider line (|---|---|)
-    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line)) {
+    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line.trim())) {
       continue;
     }
 
@@ -2224,95 +2429,11 @@ export function processAlgo3NonNamoClassification(
     }
 
     const lowerTokens = rawTokens.map((t) => t.toLowerCase().replace(/[^a-z0-9_.]/g, ""));
-
-    // Check if header row (must not contain live ticket numbers or record IDs)
-    const hasDataRecord = lowerTokens.some(
-      (t) =>
-        /^[a-z]\d{6,}$/i.test(t) ||
-        /^0wo[a-z0-9]{12,15}$/i.test(t) ||
-        /^02i[a-z0-9]{12,15}$/i.test(t)
-    );
-
-    const isHeader =
-      !hasDataRecord &&
-      lowerTokens.some(
-        (t) =>
-          t === "ticket_number_read_only__c" ||
-          t === "parentworkorderid" ||
-          t === "parentworkorder" ||
-          t === "is_approval_sent__c" ||
-          t === "is_mr_created__c" ||
-          t === "account.group__c" ||
-          t.includes("fgr") ||
-          t === "status" ||
-          t === "workorder.status" ||
-          t === "ticket" ||
-          t === "casenumber"
-      );
+    const isHeader = isCancellationHeaderRow(rawTokens, lowerTokens);
 
     if (isHeader) {
-      if (ticketCol === -1) {
-        lowerTokens.forEach((token, idx) => {
-          if (
-            token.includes("parentworkorder.ticket") ||
-            (token.includes("ticket") && token.includes("parent"))
-          ) {
-            parentTicketCol = idx;
-          } else if (
-            token === "parentworkorderid" ||
-            (token.includes("parent") && (token.includes("id") || token.includes("workorder"))) &&
-            !token.includes("ticket")
-          ) {
-            parentWorkOrderIdCol = idx;
-          } else if (
-            token === "ticket_number_read_only__c" ||
-            ((token.includes("ticket") || token.includes("casenumber") || token === "number") && !token.includes("parent"))
-          ) {
-            if (ticketCol === -1 || token === "ticket_number_read_only__c") {
-              ticketCol = idx;
-            }
-          } else if (token.includes("group") || token === "account.group__c") {
-            groupCol = idx;
-          } else if (token.includes("fgr") || token.includes("crbf")) {
-            fgrCol = idx;
-          } else if (
-            (token.includes("account") || token.includes("customer")) &&
-            !token.includes("group") &&
-            !token.includes("id")
-          ) {
-            accountNameCol = idx;
-          } else if (
-            token === "id" ||
-            (token.endsWith(".id") && !token.includes("parent")) ||
-            token === "workorderid"
-          ) {
-            if (idCol === -1) idCol = idx;
-          } else if (
-            (token === "status" || token === "workorder.status" || token === "status__c") &&
-            !token.includes("fgr") &&
-            !token.includes("crbf") &&
-            !token.includes("approval")
-          ) {
-            statusCol = idx;
-          } else if (
-            token === "is_approval_sent__c" ||
-            token === "is_approval_send_c" ||
-            token === "is_approval_sent" ||
-            token === "is_approval_send" ||
-            token.includes("approval_sent") ||
-            token.includes("approval_send") ||
-            token.includes("is_approval")
-          ) {
-            isApprovalCol = idx;
-          } else if (
-            token === "is_mr_created__c" ||
-            token === "is_mr_created" ||
-            token.includes("mr_created") ||
-            token.includes("is_mr")
-          ) {
-            isMrCol = idx;
-          }
-        });
+      if (colMap.ticketCol === -1) {
+        mapCancellationHeaderColumns(lowerTokens, colMap);
       }
       continue;
     }
@@ -2325,27 +2446,29 @@ export function processAlgo3NonNamoClassification(
     let fgr = "";
     let parentWorkOrderId = "";
     let parentTicket = "";
+    let parentWorkOrderRel = "";
     let isApprovalSent = false;
     let isMrCreated = false;
 
-    if (ticketCol !== -1 && rawTokens[ticketCol]) {
-      ticket = cleanTicketToken(rawTokens[ticketCol]);
-      if (groupCol !== -1 && rawTokens[groupCol]) rawGroup = rawTokens[groupCol] || "";
-      if (accountNameCol !== -1 && rawTokens[accountNameCol]) accountName = rawTokens[accountNameCol] || "";
-      if (idCol !== -1 && rawTokens[idCol]) sfId = rawTokens[idCol] || "";
-      if (fgrCol !== -1 && rawTokens[fgrCol]) fgr = rawTokens[fgrCol] || "";
-      if (statusCol !== -1 && rawTokens[statusCol]) status = rawTokens[statusCol] || "";
-      if (parentWorkOrderIdCol !== -1 && rawTokens[parentWorkOrderIdCol]) parentWorkOrderId = rawTokens[parentWorkOrderIdCol] || "";
-      if (parentTicketCol !== -1 && rawTokens[parentTicketCol]) parentTicket = rawTokens[parentTicketCol] || "";
-      if (isApprovalCol !== -1 && rawTokens[isApprovalCol]) {
-        const v = (rawTokens[isApprovalCol] || "").toLowerCase().trim();
-        isApprovalSent = v === "true" || v === "1" || v === "yes";
+    if (colMap.ticketCol !== -1) {
+      ticket = cleanTicketToken(rawTokens[colMap.ticketCol]);
+      if (!ticket) continue;
+      if (colMap.groupCol !== -1 && rawTokens[colMap.groupCol]) rawGroup = rawTokens[colMap.groupCol] || "";
+      if (colMap.accountNameCol !== -1 && rawTokens[colMap.accountNameCol]) accountName = rawTokens[colMap.accountNameCol] || "";
+      if (colMap.idCol !== -1 && rawTokens[colMap.idCol]) sfId = rawTokens[colMap.idCol] || "";
+      if (colMap.fgrCol !== -1 && rawTokens[colMap.fgrCol]) fgr = rawTokens[colMap.fgrCol] || "";
+      if (colMap.statusCol !== -1 && rawTokens[colMap.statusCol]) status = rawTokens[colMap.statusCol] || "";
+      if (colMap.parentWorkOrderIdCol !== -1 && rawTokens[colMap.parentWorkOrderIdCol]) parentWorkOrderId = rawTokens[colMap.parentWorkOrderIdCol] || "";
+      if (colMap.parentTicketCol !== -1 && rawTokens[colMap.parentTicketCol]) parentTicket = rawTokens[colMap.parentTicketCol] || "";
+      if (colMap.parentWorkOrderRelCol !== -1 && rawTokens[colMap.parentWorkOrderRelCol]) parentWorkOrderRel = rawTokens[colMap.parentWorkOrderRelCol] || "";
+      if (colMap.isApprovalCol !== -1 && rawTokens[colMap.isApprovalCol]) {
+        isApprovalSent = parseBooleanFlag(rawTokens[colMap.isApprovalCol]);
       }
-      if (isMrCol !== -1 && rawTokens[isMrCol]) {
-        const v = (rawTokens[isMrCol] || "").toLowerCase().trim();
-        isMrCreated = v === "true" || v === "1" || v === "yes";
+      if (colMap.isMrCol !== -1 && rawTokens[colMap.isMrCol]) {
+        isMrCreated = parseBooleanFlag(rawTokens[colMap.isMrCol]);
       }
     } else {
+      let firstBlkToken = "";
       // Headerless fallback
       // 1. Detect Asset ID (02i...) index if present in rawTokens
       let assetIdx = -1;
@@ -2390,19 +2513,19 @@ export function processAlgo3NonNamoClassification(
         if (
           !hasSpaces &&
           hasDigits &&
+          (/^BLK\d+$/i.test(ct) || (upper.startsWith("BLK") && upper.length >= 5))
+        ) {
+          if (!firstBlkToken) firstBlkToken = ct;
+          if (!parentTicket) parentTicket = ct;
+        } else if (
+          !hasSpaces &&
+          hasDigits &&
           (/^[A-Za-z]\d{6,}$/i.test(ct) ||
-            /^BLK\d+$/i.test(ct) ||
             (/^[A-Za-z0-9_-]{7,}$/.test(ct) && !SF_ID_REGEX.test(ct)))
         ) {
           if (!ticket) {
             ticket = ct;
           } else if (!parentTicket) {
-            parentTicket = ct;
-          }
-        } else if (!hasSpaces && hasDigits && upper.startsWith("BLK") && upper.length >= 5) {
-          if (!ticket) {
-            ticket = ct;
-          } else {
             parentTicket = ct;
           }
         } else if (SF_ID_REGEX.test(token.replace(/['"]/g, "").trim())) {
@@ -2479,6 +2602,11 @@ export function processAlgo3NonNamoClassification(
         }
       }
 
+      if (!ticket && firstBlkToken) {
+        ticket = firstBlkToken;
+        if (parentTicket === firstBlkToken) parentTicket = "";
+      }
+
       // Space-separated line fallback
       if (!ticket && line.trim()) {
         const spaceParts = line.trim().split(/\s+/);
@@ -2512,8 +2640,8 @@ export function processAlgo3NonNamoClassification(
     if (seenTickets.has(ticket)) continue;
     seenTickets.add(ticket);
 
-    // Smart heuristic check for Parent WorkOrder (checks parentWorkOrderId and parentTicket, handling dummy nulls)
-    const parentCheck = isParentWorkOrderPresent(parentWorkOrderId, parentTicket);
+    // Smart heuristic check for Parent WorkOrder (checks ParentWorkOrderId, ParentTicket, and ParentWorkOrder relation column)
+    const parentCheck = resolveParentLink(parentWorkOrderId, parentTicket, parentWorkOrderRel);
 
     // Smart heuristic check for Status (checks completed, canceled, closed, etc., while preserving cancellation requested)
     const statusCheck = isStatusCompletedOrCanceled(status);
@@ -2553,7 +2681,7 @@ export function processAlgo3NonNamoClassification(
     } else if (parentCheck.hasParent) {
       // Condition 3: ParentWorkOrderId or Parent Ticket is present -> Skip even if group is NON-NAMO
       isEligible = false;
-      skipReason = `Parent WorkOrder present (${parentCheck.parentIdentifier || parentWorkOrderId || parentTicket})`;
+      skipReason = `Parent WorkOrder present (${parentCheck.parentIdentifier})`;
     } else if (category === "NAMO") {
       // Condition 2: Start with A but group is NAMO -> Skip
       isEligible = false;
@@ -2583,13 +2711,13 @@ export function processAlgo3NonNamoClassification(
     records.push({
       ticket,
       id: sfId || undefined,
-      accountGroupName: rawGroup.trim() || normalizedGroup,
+      accountGroupName: category === "UNCLASSIFIED" ? normalizedGroup : (rawGroup.trim() || normalizedGroup),
       accountGroupCategory: category,
       accountName: sanitizeAccountName(accountName),
       status: status || undefined,
       fgr: fgr || undefined,
-      parentWorkOrderId: parentCheck.hasParent ? (parentCheck.parentIdentifier || parentWorkOrderId || undefined) : undefined,
-      parentTicket: parentTicket || undefined,
+      parentWorkOrderId: parentCheck.hasParent ? parentCheck.parentWorkOrderId : undefined,
+      parentTicket: parentCheck.hasParent ? parentCheck.parentTicket : undefined,
       isChild: parentCheck.hasParent,
       isEligibleForCancellation: isEligible,
       isAutoPms,
@@ -2601,8 +2729,20 @@ export function processAlgo3NonNamoClassification(
   }
 
   // Collections per NON-NAMO specifications
+  const terminalParentKeys = collectTerminalParentKeys(records);
   const allAutoPmsTickets = records.filter((r) => r.isAutoPms).map((r) => r.ticket);
-  const nonNamoCancellationTickets = records.filter((r) => r.isEligibleForCancellation);
+  const nonNamoCancellationTickets = records.filter(
+    (r) =>
+      r.isEligibleForCancellation &&
+      r.isAutoPms &&
+      r.accountGroupCategory === "NON-NAMO" &&
+      !r.isChild &&
+      !isParentWorkOrderPresent(r.parentWorkOrderId, r.parentTicket).hasParent &&
+      !isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled &&
+      !r.isLocked &&
+      !r.isApprovalSent &&
+      !r.isMrCreated
+  );
   const namoTickets = records.filter(
     (r) =>
       !r.isEligibleForCancellation &&
@@ -2616,7 +2756,7 @@ export function processAlgo3NonNamoClassification(
           !r.isChild))
   );
   const parentWorkOrderTickets = records.filter(
-    (r) => !r.isEligibleForCancellation && r.isChild
+    (r) => !r.isEligibleForCancellation && isActiveChildBlkRow(r, terminalParentKeys)
   );
   const completedOrCanceledTickets = records.filter(
     (r) => !r.isEligibleForCancellation && isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled
@@ -2624,7 +2764,10 @@ export function processAlgo3NonNamoClassification(
   const canceledTickets = completedOrCanceledTickets.filter((r) => isStatusCanceled(r.status));
   const completedTickets = completedOrCanceledTickets.filter((r) => !isStatusCanceled(r.status));
   const unclassifiedTickets = records.filter(
-    (r) => !r.isEligibleForCancellation && r.accountGroupCategory === "UNCLASSIFIED"
+    (r) =>
+      !r.isEligibleForCancellation &&
+      r.accountGroupCategory === "UNCLASSIFIED" &&
+      Boolean(r.skipReason?.includes("Unverified"))
   );
   const approvalPendingTickets = records.filter(
     (r) =>
@@ -2712,6 +2855,8 @@ export function processAlgo3NonNamoClassification(
         },
         unclassifiedTickets: unclassifiedTickets.map((t) => t.ticket),
         nonPmsTickets: nonAutoPmsTickets,
+        canceledTickets: canceledTickets.map((t) => t.ticket),
+        completedTickets: completedTickets.map((t) => t.ticket),
       });
 
       const assembled = assembleCancellationOutputs({
@@ -2843,17 +2988,8 @@ export function processAlgo1CcoStep3Classification(
     };
   }
 
-  const lines = input.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
-  let ticketCol = -1;
-  let groupCol = -1;
-  let accountNameCol = -1;
-  let idCol = -1;
-  let statusCol = -1;
-  let fgrCol = -1;
-  let parentWorkOrderIdCol = -1;
-  let parentTicketCol = -1;
-  let isApprovalCol = -1;
-  let isMrCol = -1;
+  const lines = splitCancellationLines(input);
+  const colMap = createEmptyCancellationHeaderMap();
 
   const records: CcoTicketItem[] = [];
   const seenTickets = new Set<string>();
@@ -2863,7 +2999,7 @@ export function processAlgo1CcoStep3Classification(
     if (!line) continue;
 
     // Check if markdown table divider line (|---|---|)
-    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line)) {
+    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line.trim())) {
       continue;
     }
 
@@ -2885,94 +3021,11 @@ export function processAlgo1CcoStep3Classification(
     }
 
     const lowerTokens = rawTokens.map((t) => t.toLowerCase().replace(/[^a-z0-9_.]/g, ""));
-
-    // Check if header row
-    const hasDataRecord = lowerTokens.some(
-      (t) =>
-        /^[a-z]\d{6,}$/i.test(t) ||
-        /^0wo[a-z0-9]{12,15}$/i.test(t) ||
-        /^02i[a-z0-9]{12,15}$/i.test(t)
-    );
-
-    const isHeader =
-      !hasDataRecord &&
-      lowerTokens.some(
-        (t) =>
-          t === "ticket_number_read_only__c" ||
-          t === "parentworkorderid" ||
-          t === "parentworkorder" ||
-          t === "is_approval_sent__c" ||
-          t === "is_mr_created__c" ||
-          t === "account.group__c" ||
-          t.includes("fgr") ||
-          t === "status" ||
-          t === "workorder.status" ||
-          t === "ticket" ||
-          t === "casenumber"
-      );
+    const isHeader = isCancellationHeaderRow(rawTokens, lowerTokens);
 
     if (isHeader) {
-      if (ticketCol === -1) {
-        lowerTokens.forEach((token, idx) => {
-          if (
-            token.includes("parentworkorder.ticket") ||
-            (token.includes("parent") && (token.includes("ticket") || token.includes("casenumber") || token.includes("number")))
-          ) {
-            parentTicketCol = idx;
-          } else if (
-            token === "parentworkorderid" ||
-            ((token.includes("parent") && (token.includes("id") || token.includes("workorder"))) && !token.includes("ticket"))
-          ) {
-            parentWorkOrderIdCol = idx;
-          } else if (
-            token === "ticket_number_read_only__c" ||
-            ((token.includes("ticket") || token.includes("casenumber") || token === "number") && !token.includes("parent"))
-          ) {
-            if (ticketCol === -1 || token === "ticket_number_read_only__c") {
-              ticketCol = idx;
-            }
-          } else if (token.includes("group") || token === "account.group__c") {
-            groupCol = idx;
-          } else if (token.includes("fgr") || token.includes("crbf")) {
-            fgrCol = idx;
-          } else if (
-            (token.includes("account") || token.includes("customer")) &&
-            !token.includes("group") &&
-            !token.includes("id")
-          ) {
-            accountNameCol = idx;
-          } else if (
-            token === "id" ||
-            (token.endsWith(".id") && !token.includes("parent")) ||
-            token === "workorderid"
-          ) {
-            if (idCol === -1) idCol = idx;
-          } else if (
-            (token === "status" || token === "workorder.status" || token === "status__c") &&
-            !token.includes("fgr") &&
-            !token.includes("crbf") &&
-            !token.includes("approval")
-          ) {
-            statusCol = idx;
-          } else if (
-            token === "is_approval_sent__c" ||
-            token === "is_approval_send_c" ||
-            token === "is_approval_sent" ||
-            token === "is_approval_send" ||
-            token.includes("approval_sent") ||
-            token.includes("approval_send") ||
-            token.includes("is_approval")
-          ) {
-            isApprovalCol = idx;
-          } else if (
-            token === "is_mr_created__c" ||
-            token === "is_mr_created" ||
-            token.includes("mr_created") ||
-            token.includes("is_mr")
-          ) {
-            isMrCol = idx;
-          }
-        });
+      if (colMap.ticketCol === -1) {
+        mapCancellationHeaderColumns(lowerTokens, colMap);
       }
       continue;
     }
@@ -2985,27 +3038,29 @@ export function processAlgo1CcoStep3Classification(
     let fgr = "";
     let parentWorkOrderId = "";
     let parentTicket = "";
+    let parentWorkOrderRel = "";
     let isApprovalSent = false;
     let isMrCreated = false;
 
-    if (ticketCol !== -1 && rawTokens[ticketCol]) {
-      ticket = cleanTicketToken(rawTokens[ticketCol]);
-      if (groupCol !== -1 && rawTokens[groupCol]) rawGroup = rawTokens[groupCol] || "";
-      if (accountNameCol !== -1 && rawTokens[accountNameCol]) accountName = rawTokens[accountNameCol] || "";
-      if (idCol !== -1 && rawTokens[idCol]) sfId = rawTokens[idCol] || "";
-      if (fgrCol !== -1 && rawTokens[fgrCol]) fgr = rawTokens[fgrCol] || "";
-      if (statusCol !== -1 && rawTokens[statusCol]) status = rawTokens[statusCol] || "";
-      if (parentWorkOrderIdCol !== -1 && rawTokens[parentWorkOrderIdCol]) parentWorkOrderId = rawTokens[parentWorkOrderIdCol] || "";
-      if (parentTicketCol !== -1 && rawTokens[parentTicketCol]) parentTicket = rawTokens[parentTicketCol] || "";
-      if (isApprovalCol !== -1 && rawTokens[isApprovalCol]) {
-        const v = (rawTokens[isApprovalCol] || "").toLowerCase().trim();
-        isApprovalSent = v === "true" || v === "1" || v === "yes";
+    if (colMap.ticketCol !== -1) {
+      ticket = cleanTicketToken(rawTokens[colMap.ticketCol]);
+      if (!ticket) continue;
+      if (colMap.groupCol !== -1 && rawTokens[colMap.groupCol]) rawGroup = rawTokens[colMap.groupCol] || "";
+      if (colMap.accountNameCol !== -1 && rawTokens[colMap.accountNameCol]) accountName = rawTokens[colMap.accountNameCol] || "";
+      if (colMap.idCol !== -1 && rawTokens[colMap.idCol]) sfId = rawTokens[colMap.idCol] || "";
+      if (colMap.fgrCol !== -1 && rawTokens[colMap.fgrCol]) fgr = rawTokens[colMap.fgrCol] || "";
+      if (colMap.statusCol !== -1 && rawTokens[colMap.statusCol]) status = rawTokens[colMap.statusCol] || "";
+      if (colMap.parentWorkOrderIdCol !== -1 && rawTokens[colMap.parentWorkOrderIdCol]) parentWorkOrderId = rawTokens[colMap.parentWorkOrderIdCol] || "";
+      if (colMap.parentTicketCol !== -1 && rawTokens[colMap.parentTicketCol]) parentTicket = rawTokens[colMap.parentTicketCol] || "";
+      if (colMap.parentWorkOrderRelCol !== -1 && rawTokens[colMap.parentWorkOrderRelCol]) parentWorkOrderRel = rawTokens[colMap.parentWorkOrderRelCol] || "";
+      if (colMap.isApprovalCol !== -1 && rawTokens[colMap.isApprovalCol]) {
+        isApprovalSent = parseBooleanFlag(rawTokens[colMap.isApprovalCol]);
       }
-      if (isMrCol !== -1 && rawTokens[isMrCol]) {
-        const v = (rawTokens[isMrCol] || "").toLowerCase().trim();
-        isMrCreated = v === "true" || v === "1" || v === "yes";
+      if (colMap.isMrCol !== -1 && rawTokens[colMap.isMrCol]) {
+        isMrCreated = parseBooleanFlag(rawTokens[colMap.isMrCol]);
       }
     } else {
+      let firstBlkToken = "";
       // Headerless fallback
       let assetIdx = -1;
       for (let idx = 0; idx < rawTokens.length; idx++) {
@@ -3044,19 +3099,19 @@ export function processAlgo1CcoStep3Classification(
         if (
           !hasSpaces &&
           hasDigits &&
+          (/^BLK\d+$/i.test(ct) || (upper.startsWith("BLK") && upper.length >= 5))
+        ) {
+          if (!firstBlkToken) firstBlkToken = ct;
+          if (!parentTicket) parentTicket = ct;
+        } else if (
+          !hasSpaces &&
+          hasDigits &&
           (/^[A-Za-z]\d{6,}$/i.test(ct) ||
-            /^BLK\d+$/i.test(ct) ||
             (/^[A-Za-z0-9_-]{7,}$/.test(ct) && !SF_ID_REGEX.test(ct)))
         ) {
           if (!ticket) {
             ticket = ct;
           } else if (!parentTicket) {
-            parentTicket = ct;
-          }
-        } else if (!hasSpaces && hasDigits && upper.startsWith("BLK") && upper.length >= 5) {
-          if (!ticket) {
-            ticket = ct;
-          } else {
             parentTicket = ct;
           }
         } else if (SF_ID_REGEX.test(token.replace(/['"]/g, "").trim())) {
@@ -3129,6 +3184,11 @@ export function processAlgo1CcoStep3Classification(
         }
       }
 
+      if (!ticket && firstBlkToken) {
+        ticket = firstBlkToken;
+        if (parentTicket === firstBlkToken) parentTicket = "";
+      }
+
       if (!ticket && line.trim()) {
         const spaceParts = line.trim().split(/\s+/);
         for (let sp = 0; sp < spaceParts.length; sp++) {
@@ -3146,7 +3206,7 @@ export function processAlgo1CcoStep3Classification(
     if (seenTickets.has(ticket)) continue;
     seenTickets.add(ticket);
 
-    const parentCheck = isParentWorkOrderPresent(parentWorkOrderId, parentTicket);
+    const parentCheck = resolveParentLink(parentWorkOrderId, parentTicket, parentWorkOrderRel);
     const statusCheck = isStatusCompletedOrCanceled(status);
     const isAutoPms = ticket.toUpperCase().startsWith("A");
 
@@ -3169,14 +3229,14 @@ export function processAlgo1CcoStep3Classification(
     } else if (isMrCreated) {
       isEligible = false;
       skipReason = "MR Raised (Material Request Created / Is_MR_Created is true)";
-    } else if (parentCheck.hasParent) {
-      isEligible = false;
-      skipReason = `Parent WorkOrder present (${parentCheck.parentIdentifier || parentWorkOrderId || parentTicket})`;
     } else if (statusCheck.isCompletedOrCanceled) {
       isEligible = false;
       skipReason = statusCheck.isCanceled
         ? `Status is '${statusCheck.cleanStatus}' (Already Canceled)`
         : `Status is '${statusCheck.cleanStatus}' (Already Completed)`;
+    } else if (parentCheck.hasParent) {
+      isEligible = false;
+      skipReason = `Parent WorkOrder present (${parentCheck.parentIdentifier})`;
     } else {
       isEligible = true;
     }
@@ -3202,8 +3262,8 @@ export function processAlgo1CcoStep3Classification(
       accountName: sanitizeAccountName(accountName),
       status: status || undefined,
       fgr: fgr || undefined,
-      parentWorkOrderId: parentCheck.hasParent ? (parentCheck.parentIdentifier || parentWorkOrderId || undefined) : undefined,
-      parentTicket: parentTicket || undefined,
+      parentWorkOrderId: parentCheck.hasParent ? parentCheck.parentWorkOrderId : undefined,
+      parentTicket: parentCheck.hasParent ? parentCheck.parentTicket : undefined,
       isChild: parentCheck.hasParent,
       isEligibleForCancellation: isEligible,
       isAutoPms,
@@ -3214,9 +3274,22 @@ export function processAlgo1CcoStep3Classification(
     });
   }
 
-  const ccoCancellationTickets = records.filter((r) => r.isEligibleForCancellation);
+  const terminalParentKeys = collectTerminalParentKeys(records);
+  const ccoCancellationTickets = records.filter(
+    (r) =>
+      r.isEligibleForCancellation &&
+      !r.isAutoPms &&
+      !r.isChild &&
+      !isParentWorkOrderPresent(r.parentWorkOrderId, r.parentTicket).hasParent &&
+      !isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled &&
+      !r.isLocked &&
+      !r.isApprovalSent &&
+      !r.isMrCreated
+  );
   const autoPmsTickets = records.filter((r) => r.isAutoPms);
-  const parentWorkOrderTickets = records.filter((r) => !r.isEligibleForCancellation && r.isChild);
+  const parentWorkOrderTickets = records.filter(
+    (r) => !r.isEligibleForCancellation && isActiveChildBlkRow(r, terminalParentKeys)
+  );
   const completedOrCanceledTickets = records.filter(
     (r) => !r.isEligibleForCancellation && isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled
   );
@@ -3268,6 +3341,7 @@ export function processAlgo1CcoStep3Classification(
         lockedTickets: approvalPendingTickets.filter((t) => t.isLocked).map((t) => t.ticket),
         approvalSentTickets: approvalPendingTickets.filter((t) => !t.isLocked).map((t) => t.ticket),
         autoPmsTickets: autoPmsTickets.map((t) => t.ticket),
+        canceledTickets: canceledTickets.map((t) => t.ticket),
         completedTickets: completedTickets.map((t) => t.ticket),
       });
 
@@ -3396,17 +3470,8 @@ export function processAccountCheckClassification(
     };
   }
 
-  const lines = input.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
-  let idCol = -1;
-  let ticketCol = -1;
-  let parentIdCol = -1;
-  let parentTicketCol = -1;
-  let isApprovalCol = -1;
-  let isMrCol = -1;
-  let groupCol = -1;
-  let fgrCol = -1;
-  let assetIdCol = -1;
-  let statusCol = -1;
+  const lines = splitCancellationLines(input);
+  const colMap = createEmptyCancellationHeaderMap();
 
   const records: AccountCheckRow[] = [];
   const seenTickets = new Set<string>();
@@ -3414,83 +3479,14 @@ export function processAccountCheckClassification(
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
-    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line)) continue;
+    if (/^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(line.trim())) continue;
     const tokens = parseDelimitedLine(line);
     const lowerTokens = tokens.map((t) => (t || "").toLowerCase().replace(/[^a-z0-9_.]/g, ""));
-
-    const hasDataRecord = lowerTokens.some(
-      (t) =>
-        /^[a-z]\d{6,}$/i.test(t) ||
-        /^0wo[a-z0-9]{12,15}$/i.test(t) ||
-        /^02i[a-z0-9]{12,15}$/i.test(t)
-    );
-
-    const isHeader =
-      !hasDataRecord &&
-      lowerTokens.some(
-        (t) =>
-          t === "ticket_number_read_only__c" ||
-          t === "parentworkorderid" ||
-          t === "parentworkorder" ||
-          t === "is_approval_sent__c" ||
-          t === "is_mr_created__c" ||
-          t === "account.group__c" ||
-          t.includes("fgr") ||
-          t === "status" ||
-          t === "workorder.status" ||
-          t === "ticket" ||
-          t === "casenumber" ||
-          t.includes("approval")
-      );
+    const isHeader = isCancellationHeaderRow(tokens, lowerTokens, true);
 
     if (isHeader) {
-      if (ticketCol === -1) {
-        lowerTokens.forEach((tok, idx) => {
-          if (!tok) return;
-          if (tok === "id" || tok === "workorderid") {
-            idCol = idx;
-          } else if (
-            tok.includes("parentworkorder.ticket") ||
-            (tok.includes("ticket") && tok.includes("parent"))
-          ) {
-            parentTicketCol = idx;
-          } else if (
-            tok === "ticket_number_read_only__c" ||
-            (tok.includes("ticket") && !tok.includes("parent"))
-          ) {
-            ticketCol = idx;
-          } else if (
-            tok === "parentworkorderid" ||
-            (tok.includes("parent") && tok.includes("id"))
-          ) {
-            parentIdCol = idx;
-          } else if (
-            tok.includes("approval_sent") ||
-            tok.includes("approval_send") ||
-            tok.includes("is_approval")
-          ) {
-            isApprovalCol = idx;
-          } else if (tok.includes("mr_created")) {
-            isMrCol = idx;
-          } else if (
-            tok.includes("account.group") ||
-            tok === "group__c" ||
-            tok === "group"
-          ) {
-            groupCol = idx;
-          } else if (tok.includes("fgr_approved_reject") || tok.includes("fgr")) {
-            fgrCol = idx;
-          } else if (tok === "assetid") {
-            assetIdCol = idx;
-          } else if (
-            (tok === "status" || tok === "workorder.status" || tok === "status__c") &&
-            !tok.includes("fgr") &&
-            !tok.includes("crbf") &&
-            !tok.includes("approval")
-          ) {
-            statusCol = idx;
-          }
-        });
+      if (colMap.ticketCol === -1) {
+        mapCancellationHeaderColumns(lowerTokens, colMap);
       }
       continue;
     }
@@ -3501,6 +3497,7 @@ export function processAccountCheckClassification(
     let ticket = "";
     let parentId = "";
     let parentTicket = "";
+    let parentWorkOrderRel = "";
     let isApprovalSent = false;
     let isMrCreated = false;
     let accountGroup = "";
@@ -3508,19 +3505,20 @@ export function processAccountCheckClassification(
     let assetId = "";
     let status = "";
 
-    if (ticketCol !== -1 || idCol !== -1) {
-      id = idCol !== -1 ? (tokens[idCol] || "") : "";
-      ticket = ticketCol !== -1 ? cleanTicketToken(tokens[ticketCol] || "") : "";
-      parentId = parentIdCol !== -1 ? (tokens[parentIdCol] || "") : "";
-      parentTicket = parentTicketCol !== -1 ? cleanTicketToken(tokens[parentTicketCol] || "") : "";
+    if (colMap.ticketCol !== -1 || colMap.idCol !== -1) {
+      id = colMap.idCol !== -1 ? (tokens[colMap.idCol] || "") : "";
+      ticket = colMap.ticketCol !== -1 ? cleanTicketToken(tokens[colMap.ticketCol] || "") : "";
+      parentId = colMap.parentWorkOrderIdCol !== -1 ? (tokens[colMap.parentWorkOrderIdCol] || "") : "";
+      parentTicket = colMap.parentTicketCol !== -1 ? (tokens[colMap.parentTicketCol] || "") : "";
+      parentWorkOrderRel = colMap.parentWorkOrderRelCol !== -1 ? (tokens[colMap.parentWorkOrderRelCol] || "") : "";
       isApprovalSent =
-        isApprovalCol !== -1 ? (tokens[isApprovalCol] || "").toLowerCase() === "true" : false;
+        colMap.isApprovalCol !== -1 ? parseBooleanFlag(tokens[colMap.isApprovalCol]) : false;
       isMrCreated =
-        isMrCol !== -1 ? (tokens[isMrCol] || "").toLowerCase() === "true" : false;
-      accountGroup = groupCol !== -1 ? (tokens[groupCol] || "") : "";
-      fgr = fgrCol !== -1 ? (tokens[fgrCol] || "") : "";
-      assetId = assetIdCol !== -1 ? (tokens[assetIdCol] || "") : "";
-      status = statusCol !== -1 ? (tokens[statusCol] || "") : "";
+        colMap.isMrCol !== -1 ? parseBooleanFlag(tokens[colMap.isMrCol]) : false;
+      accountGroup = colMap.groupCol !== -1 ? (tokens[colMap.groupCol] || "") : "";
+      fgr = colMap.fgrCol !== -1 ? (tokens[colMap.fgrCol] || "") : "";
+      assetId = colMap.assetIdCol !== -1 ? (tokens[colMap.assetIdCol] || "") : "";
+      status = colMap.statusCol !== -1 ? (tokens[colMap.statusCol] || "") : "";
     } else {
       // Headerless fallback
       let assetIdx = -1;
@@ -3543,6 +3541,7 @@ export function processAccountCheckClassification(
           fgr = (tokens[assetIdx - 1] || "").trim();
         }
       }
+      let firstBlkToken = "";
       for (let tIdx = 0; tIdx < tokens.length; tIdx++) {
         if (assetIdx !== -1 && (tIdx === assetIdx || tIdx === assetIdx - 1 || tIdx === assetIdx + 1)) {
           continue;
@@ -3554,11 +3553,18 @@ export function processAccountCheckClassification(
         if (
           !/\s/.test(tok.trim()) &&
           /\d/.test(tok) &&
-          (/^[A-Za-z]\d{6,}$/i.test(ct) || /^BLK\d+$/i.test(ct) || (/^[A-Za-z0-9_-]{7,}$/.test(ct) && !SF_ID_REGEX.test(ct)))
+          (/^BLK\d+$/i.test(ct) || (upper.startsWith("BLK") && upper.length >= 5))
         ) {
-          if (!ticket && !upper.startsWith("BLK")) {
+          if (!firstBlkToken) firstBlkToken = ct;
+          if (!parentTicket) parentTicket = ct;
+        } else if (
+          !/\s/.test(tok.trim()) &&
+          /\d/.test(tok) &&
+          (/^[A-Za-z]\d{6,}$/i.test(ct) || (/^[A-Za-z0-9_-]{7,}$/.test(ct) && !SF_ID_REGEX.test(ct)))
+        ) {
+          if (!ticket) {
             ticket = ct;
-          } else if (upper.startsWith("BLK") || !parentTicket) {
+          } else if (!parentTicket) {
             parentTicket = ct;
           }
         } else if (SF_ID_REGEX.test(tok.replace(/['"]/g, "").trim())) {
@@ -3567,19 +3573,43 @@ export function processAccountCheckClassification(
             if (!id) id = cleanId;
             else if (!parentId) parentId = cleanId;
           }
-        } else if (upper.includes("NAMO")) {
-          accountGroup = tok.trim();
+        } else if (
+          upper.includes("NAMO") ||
+          upper === "CPSD" ||
+          upper === "CORPORATE" ||
+          upper === "RETAIL" ||
+          upper === "ENTERPRISE" ||
+          upper === "GOVERNMENT" ||
+          upper === "UCPG" ||
+          upper === "CCO"
+        ) {
+          if (!accountGroup) accountGroup = tok.trim();
         } else if (
           !status &&
           (upper === "ACCEPTED" ||
             upper === "COMPLETED" ||
+            upper === "AUTO-COMPLETED" ||
+            upper === "AUTO COMPLETED" ||
+            upper === "CLOSED" ||
+            upper === "RESOLVED" ||
             upper === "CANCELED" ||
+            upper === "CANCELLED" ||
+            upper === "CANCELLATION REQUESTED" ||
+            upper === "CANCEL REQUESTED" ||
             upper === "IN PROGRESS" ||
             upper === "ON HOLD" ||
+            upper === "PENDING" ||
+            upper === "PENDING APPROVAL" ||
+            upper === "BUNDLED" ||
+            upper === "NEW" ||
             upper === "OPEN")
         ) {
           status = tok.trim();
         }
+      }
+      if (!ticket && firstBlkToken) {
+        ticket = firstBlkToken;
+        if (parentTicket === firstBlkToken) parentTicket = "";
       }
     }
 
@@ -3589,30 +3619,21 @@ export function processAccountCheckClassification(
     if (seenTickets.has(key)) continue;
     seenTickets.add(key);
 
-    const groupUpper = (accountGroup || "").toUpperCase().trim();
-    let accountGroupCategory: "NAMO" | "NON-NAMO" | "UNCLASSIFIED" = "UNCLASSIFIED";
-    if (groupUpper.includes("NON") && groupUpper.includes("NAMO")) {
-      accountGroupCategory = "NON-NAMO";
-    } else if (groupUpper.includes("NAMO")) {
-      accountGroupCategory = "NAMO";
-    }
-
-    const isChild = Boolean(
-      (parentId && parentId.trim() !== "" && parentId.trim() !== "null" && parentId.trim() !== "-") ||
-      (parentTicket && parentTicket.trim() !== "" && parentTicket.trim() !== "null" && parentTicket.trim() !== "-")
-    );
+    const { category: accountGroupCategory, normalizedGroup } = classifyNamoAccountGroup(accountGroup);
+    const parentLink = resolveParentLink(parentId, parentTicket, parentWorkOrderRel);
+    const isChild = parentLink.hasParent;
     const isParent = !isChild;
     const isPms = ticket ? ticket.toUpperCase().startsWith("A") : false;
 
     records.push({
       id,
       ticket,
-      parentId,
-      parentTicket,
+      parentId: isChild ? (parentLink.parentWorkOrderId || "") : "",
+      parentTicket: isChild ? (parentLink.parentTicket || "") : "",
       isApprovalSent,
       isMrCreated,
       isLocked: isApprovalSent || isEntityLockedError(status),
-      accountGroup: accountGroup || "Blank / Unknown",
+      accountGroup: accountGroupCategory === "UNCLASSIFIED" ? normalizedGroup : (accountGroup.trim() || normalizedGroup),
       accountGroupCategory,
       fgr,
       assetId,
@@ -3982,25 +4003,38 @@ function buildAccountCheckExecutionSummary(
   const mrRaisedCount = mrRaisedRows.length;
   const mrRaisedTickets = mrRaisedRows.map((r) => r.ticket).filter(Boolean);
 
-  // 7. Parent Ticket Present / Linked (BLK/Parent tickets)
-  const hasParentLink = (r: AccountCheckRow) =>
-    r.isChild ||
-    Boolean(
-      (r.parentTicket && r.parentTicket !== "—" && r.parentTicket.toLowerCase() !== "null") ||
-        (r.parentId && r.parentId !== "—" && r.parentId.toLowerCase() !== "null")
-    );
-  const parentLinkedRows = allRows.filter(hasParentLink);
+  // 7. Parent Ticket Present / Linked (active non-terminal rows with verified BLK/Parent identifier)
+  const terminalParentKeys = collectTerminalParentKeys(allRows);
+  const hasAnyParentLink = (r: AccountCheckRow) =>
+    resolveParentLink(r.parentId, r.parentTicket).hasParent;
+  const parentLinkedRows = allRows.filter((r) => isActiveChildBlkRow(r, terminalParentKeys));
   const parentTicketCount = parentLinkedRows.length;
 
-  // 8. Already Completed Tickets (Strictly WorkOrder Status = 'Completed')
-  const completedRows = allRows.filter((r) => {
-    if (hasParentLink(r)) return false;
-    return (r.status || "").toLowerCase().trim() === "completed";
-  });
+  // 8. Already Canceled & Already Completed Tickets (includes terminal BLK-linked rows so they appear accurately here, never in Child-BLK table)
+  const canceledRows = allRows.filter((r) => isStatusCanceled(r.status));
+  const canceledCount = canceledRows.length;
+  const canceledTickets = canceledRows.map((r) => r.ticket).filter(Boolean);
+
+  const completedRows = allRows.filter((r) => isStatusCompleted(r.status));
   const completedCount = completedRows.length;
   const completedTickets = completedRows.map((r) => r.ticket).filter(Boolean);
 
-  // 9. Uncancelled target-group calculation
+  // 8b. Unclassified / Blank Group PMS Tickets (only genuinely blank/unknown active PMS tickets held for verification — never double-count terminal, MR, approval, locked, or BLK-linked rows)
+  const unclassifiedTickets = pmsRows
+    .filter(
+      (r) =>
+        r.accountGroupCategory === "UNCLASSIFIED" &&
+        !recordLockedTickets.includes(r.ticket) &&
+        !approvalSentTickets.includes(r.ticket) &&
+        !r.isMrCreated &&
+        !hasAnyParentLink(r) &&
+        !r.isChild &&
+        !isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled
+    )
+    .map((r) => r.ticket)
+    .filter(Boolean);
+
+  // 9. Uncancelled target-group calculation (ZERO-TOLERANCE: never count any BLK/Parent-linked, Completed, Canceled, MR, Approval, or Failed ticket as cancelled)
   const targetRows = mode === "NON-NAMO" ? nonNamoRows : namoRows;
   const uncancelledSet = new Set<string>();
   for (const r of targetRows) {
@@ -4009,9 +4043,9 @@ function buildAccountCheckExecutionSummary(
     const isApproval = approvalSentTickets.includes(t);
     const isFailed = cleanedFailedTickets.includes(t);
     const isMr = r.isMrCreated;
-    const isCompleted = (r.status || "").toLowerCase().trim() === "completed";
+    const isTerminal = isStatusCompletedOrCanceled(r.status).isCompletedOrCanceled;
 
-    if (isLocked || isApproval || isFailed || isMr || hasParentLink(r) || isCompleted) {
+    if (isLocked || isApproval || isFailed || isMr || hasAnyParentLink(r) || r.isChild || isTerminal) {
       uncancelledSet.add(t);
     }
   }
@@ -4042,7 +4076,9 @@ function buildAccountCheckExecutionSummary(
         : { label: "NON-NAMO", tickets: nonNamoTickets },
     failedTickets: cleanedFailedTickets,
     failedModeLabel: `${modeLabel} PMS`,
+    unclassifiedTickets,
     nonPmsTickets,
+    canceledTickets,
     completedTickets,
   });
 
@@ -4057,7 +4093,9 @@ function buildAccountCheckExecutionSummary(
   if (failedCount > 0) summaryRows.push({ label: `Failed – ${modeLabel} Tickets`, count: failedCount, boldLabel: true });
   if (mrRaisedCount > 0) summaryRows.push({ label: "MR Raised", count: mrRaisedCount });
   if (parentTicketCount > 0) summaryRows.push({ label: "Parent Ticket Present", count: parentTicketCount });
+  if (canceledCount > 0) summaryRows.push({ label: "Already Canceled", count: canceledCount });
   if (completedCount > 0) summaryRows.push({ label: "Already Completed", count: completedCount });
+  if (unclassifiedTickets.length > 0) summaryRows.push({ label: "Blank / Unknown Account Group", count: unclassifiedTickets.length });
 
   return assembleCancellationOutputs({
     mailIntroText: `This is to inform you that the PMS ticket cancellation process has been executed for a total of ${totalTickets} tickets.`,
@@ -4129,7 +4167,9 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
     ccoResult,
   } = options;
 
-  const { lockedTickets, otherFailedTickets, allFailedTickets } = parsedFailed;
+  const lockedTickets = [...parsedFailed.lockedTickets];
+  const otherFailedTickets = [...parsedFailed.otherFailedTickets];
+  const allFailedTickets = [...parsedFailed.allFailedTickets];
   const trimmedApprovalExtra = ccoApprovalExtra.trim();
   const approvalExtraBlock = trimmedApprovalExtra ? `\n\n${trimmedApprovalExtra}` : "";
   const approvalExtraHtmlBlock = trimmedApprovalExtra
@@ -4185,7 +4225,7 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
             assetId: "",
             parentId: r.parentWorkOrderId || "",
             parentTicket: r.parentTicket || "",
-            isParent: false,
+            isParent: !r.isChild,
             isChild: Boolean(r.isChild),
             isPms: r.isAutoPms,
             isApprovalSent: Boolean(r.isApprovalSent),
@@ -4197,8 +4237,8 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
             (r: NonNamoTicketItem) => r.accountGroupCategory === "NON-NAMO"
           ).length,
           unclassifiedGroupCount: nonNamoResult.unclassifiedTickets.length,
-          parentCount: nonNamoResult.parentWorkOrderTickets.length,
-          childCount: nonNamoResult.parentWorkOrderTickets.length,
+          parentCount: nonNamoResult.allRecords.filter((r: NonNamoTicketItem) => !r.isChild).length,
+          childCount: nonNamoResult.allRecords.filter((r: NonNamoTicketItem) => Boolean(r.isChild)).length,
           pmsCount: nonNamoResult.allAutoPmsTickets.length,
           nonPmsCount: nonNamoResult.nonAutoPmsTickets.length,
           approvalSentCount: nonNamoResult.approvalPendingTickets.length,
@@ -4270,6 +4310,10 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
       },
       failedTickets: cleanOtherFailedTickets,
       failedModeLabel: "NAMO PMS",
+      unclassifiedTickets: (namoResult.unclassifiedTickets || []).map((t) => t.ticket),
+      nonPmsTickets: namoResult.nonAutoPmsTickets,
+      canceledTickets: namoCanceled.map((t) => t.ticket),
+      completedTickets: namoCompleted.map((t) => t.ticket),
     });
 
     return assembleCancellationOutputs({
@@ -4300,7 +4344,7 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
             assetId: "",
             parentId: r.parentWorkOrderId || "",
             parentTicket: r.parentTicket || "",
-            isParent: false,
+            isParent: !r.isChild,
             isChild: Boolean(r.isChild),
             isPms: r.isAutoPms,
             isApprovalSent: Boolean(r.isApprovalSent),
@@ -4310,8 +4354,8 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
           namoCount: namoResult.namoCancellationTickets.length,
           nonNamoCount: namoResult.nonNamoTickets.length,
           unclassifiedGroupCount: namoResult.unclassifiedTickets.length,
-          parentCount: namoResult.parentWorkOrderTickets.length,
-          childCount: namoResult.parentWorkOrderTickets.length,
+          parentCount: namoResult.allRecords.filter((r: NamoTicketItem) => !r.isChild).length,
+          childCount: namoResult.allRecords.filter((r: NamoTicketItem) => Boolean(r.isChild)).length,
           pmsCount: namoResult.allAutoPmsTickets.length,
           nonPmsCount: namoResult.nonAutoPmsTickets.length,
           approvalSentCount: namoResult.approvalPendingTickets.length,
@@ -4378,6 +4422,10 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
       },
       failedTickets: cleanOtherFailedTickets,
       failedModeLabel: "NON-NAMO PMS",
+      unclassifiedTickets: (nonNamoResult.unclassifiedTickets || []).map((t) => t.ticket),
+      nonPmsTickets: nonNamoResult.nonAutoPmsTickets,
+      canceledTickets: nonNamoCanceled.map((t) => t.ticket),
+      completedTickets: nonNamoCompleted.map((t) => t.ticket),
     });
 
     return assembleCancellationOutputs({
@@ -4468,6 +4516,7 @@ export function buildCancellationStep5Output(options: Step5OutputOptions): Step5
       autoPmsRows: mergedAutoPmsRows,
       failedTickets: cleanOtherFailedTickets,
       failedModeLabel: "CCO",
+      canceledTickets: ccoCanceled.map((t: CcoTicketItem) => t.ticket),
       completedTickets: ccoCompleted.map((t: CcoTicketItem) => t.ticket),
     });
 

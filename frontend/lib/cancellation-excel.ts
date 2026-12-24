@@ -1,11 +1,13 @@
 import * as xlsx from "xlsx";
 import {
-  CcoAlgoResult,
-  NamoAlgo2Result,
-  NonNamoAlgo3Result,
-  ParsedFailedResult,
+  type CcoAlgoResult,
+  type NamoAlgo2Result,
+  type NonNamoAlgo3Result,
+  type ParsedFailedResult,
   classifyTicketPrefix,
+  isParentWorkOrderPresent,
   isStatusCanceled,
+  isStatusCompletedOrCanceled,
   getAutoPMSApproval,
 } from "./cancellation-algo";
 
@@ -121,16 +123,20 @@ export function buildExcludedInsightsWorkbook(
       });
     });
 
-    // Child WorkOrders
+    // Child WorkOrders (only active rows with a verified ParentWorkOrderId / BLK ticket)
     ccoResult.parentWorkOrderTickets?.forEach((t) => {
+      if (isStatusCompletedOrCanceled(t.status).isCompletedOrCanceled) return;
+      const parentCheck = isParentWorkOrderPresent(t.parentWorkOrderId, t.parentTicket);
+      if (!parentCheck.hasParent) return;
+      const parentLabel = t.parentTicket || t.parentWorkOrderId || parentCheck.parentIdentifier!;
       addRow({
         ticket: t.ticket,
         category: "Child WorkOrders",
-        reason: `Child WorkOrder present (Parent: ${t.parentTicket || t.parentWorkOrderId || "Linked"})`,
+        reason: `Child WorkOrder present (Parent: ${parentLabel})`,
         accountGroup: t.accountGroupName || "—",
         accountName: t.accountName || "—",
         status: t.status || "—",
-        parentWorkOrder: t.parentTicket || t.parentWorkOrderId || "—",
+        parentWorkOrder: parentLabel,
         ticketType: classifyTicketPrefix(t.ticket).type,
         sfId: t.id,
       });
@@ -239,16 +245,20 @@ export function buildExcludedInsightsWorkbook(
       });
     });
 
-    // Child WorkOrders
+    // Child WorkOrders (only active rows with a verified ParentWorkOrderId / BLK ticket)
     namoResult.parentWorkOrderTickets?.forEach((t) => {
+      if (isStatusCompletedOrCanceled(t.status).isCompletedOrCanceled) return;
+      const parentCheck = isParentWorkOrderPresent(t.parentWorkOrderId, t.parentTicket);
+      if (!parentCheck.hasParent) return;
+      const parentLabel = t.parentTicket || t.parentWorkOrderId || parentCheck.parentIdentifier!;
       addRow({
         ticket: t.ticket,
         category: "Child WorkOrders",
-        reason: `Child WorkOrder present (Parent: ${t.parentTicket || t.parentWorkOrderId || "Linked"})`,
+        reason: `Child WorkOrder present (Parent: ${parentLabel})`,
         accountGroup: t.accountGroupName || "—",
         accountName: t.accountName || "—",
         status: t.status || "—",
-        parentWorkOrder: t.parentTicket || t.parentWorkOrderId || "—",
+        parentWorkOrder: parentLabel,
         ticketType: classifyTicketPrefix(t.ticket).type,
         sfId: t.id,
       });
@@ -385,16 +395,20 @@ export function buildExcludedInsightsWorkbook(
       });
     });
 
-    // Child WorkOrders
+    // Child WorkOrders (only active rows with a verified ParentWorkOrderId / BLK ticket)
     nonNamoResult.parentWorkOrderTickets?.forEach((t) => {
+      if (isStatusCompletedOrCanceled(t.status).isCompletedOrCanceled) return;
+      const parentCheck = isParentWorkOrderPresent(t.parentWorkOrderId, t.parentTicket);
+      if (!parentCheck.hasParent) return;
+      const parentLabel = t.parentTicket || t.parentWorkOrderId || parentCheck.parentIdentifier!;
       addRow({
         ticket: t.ticket,
         category: "Child WorkOrders",
-        reason: `Child WorkOrder present (Parent: ${t.parentTicket || t.parentWorkOrderId || "Linked"})`,
+        reason: `Child WorkOrder present (Parent: ${parentLabel})`,
         accountGroup: t.accountGroupName || "—",
         accountName: t.accountName || "—",
         status: t.status || "—",
-        parentWorkOrder: t.parentTicket || t.parentWorkOrderId || "—",
+        parentWorkOrder: parentLabel,
         ticketType: classifyTicketPrefix(t.ticket).type,
         sfId: t.id,
       });

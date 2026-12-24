@@ -251,7 +251,10 @@ export function CancellationHandoverModal({
       } else if (parentSet.has(item.ticket)) {
         category = "Parent Tickets";
         badgeColor = "purple";
-        reason = "Parent WorkOrder (Linked to Child WOs)";
+        const parentRef = item.parentTicket || item.parentWorkOrderId;
+        reason = parentRef
+          ? `Child WorkOrder linked to Parent / BLK (${parentRef})`
+          : "Child WorkOrder linked to Parent / BLK";
       } else if (mrSet.has(item.ticket)) {
         category = "MR Raised";
         badgeColor = "rose";
@@ -265,11 +268,17 @@ export function CancellationHandoverModal({
       } else if (canceledSet.has(item.ticket)) {
         category = "Canceled";
         badgeColor = "rose";
-        reason = "Already Canceled in Salesforce";
+        const parentRef = item.isChild ? item.parentTicket || item.parentWorkOrderId : undefined;
+        reason = parentRef
+          ? `Already Canceled in Salesforce (Parent / BLK: ${parentRef})`
+          : "Already Canceled in Salesforce";
       } else if (completedOnlySet.has(item.ticket)) {
         category = "Completed";
         badgeColor = "slate";
-        reason = `Already ${item.status || "Completed"} in Salesforce`;
+        const parentRef = item.isChild ? item.parentTicket || item.parentWorkOrderId : undefined;
+        reason = parentRef
+          ? `Already ${item.status || "Completed"} in Salesforce (Parent / BLK: ${parentRef})`
+          : `Already ${item.status || "Completed"} in Salesforce`;
       } else if (unverifiedSet.has(item.ticket)) {
         category = "Unverified";
         badgeColor = "slate";
