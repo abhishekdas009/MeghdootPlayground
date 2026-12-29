@@ -96,7 +96,12 @@ import {
   Terminal,
   Trash2,
   Users,
+  Wrench,
 } from "lucide-react";
+
+// Temporarily disable only the Asset Transfer workflow while maintenance is underway.
+// Flip to `false` once the fix is deployed to restore normal Asset Transfer behavior.
+const ASSET_TRANSFER_MAINTENANCE = true;
 
 const ChildDetailsWorkspace = dynamic(() =>
   import("@/components/soql/child-details-workspace").then((m) => m.ChildDetailsWorkspace)
@@ -1548,6 +1553,11 @@ AND Ticket_Numbers__c IN (
 
       setUploadState("scanning");
       if (isAssetTransfer) {
+        if (ASSET_TRANSFER_MAINTENANCE) {
+          toast.info("Asset Transfer is under maintenance. Kindly wait until the fix is deployed.");
+          setUploadState("idle");
+          return;
+        }
         const pairs = parseAssetTransferPairs(textContent);
         const scannedLines = textContent.split(/\r\n|\n|\r/).length;
         if (pairs.length === 0) {
@@ -2087,6 +2097,10 @@ AND Ticket_Numbers__c IN (
     }
 
     if (isAssetTransfer) {
+      if (ASSET_TRANSFER_MAINTENANCE) {
+        toast.info("Asset Transfer is under maintenance. Kindly wait until the fix is deployed.");
+        return;
+      }
       if (assetPairs.length === 0) {
         toast.error("Paste at least one Component ID & New CID pair");
         return;
@@ -2473,7 +2487,8 @@ AND Ticket_Numbers__c IN (
           <Button
             size="sm"
             onClick={triggerGenerate}
-            className="bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold shadow-md shadow-sky-500/20 h-9 px-5 rounded-xl transition-all hover:-translate-y-0.5 gap-2 text-xs border border-sky-400/30"
+            disabled={isAssetTransfer && ASSET_TRANSFER_MAINTENANCE}
+            className="bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold shadow-md shadow-sky-500/20 h-9 px-5 rounded-xl transition-all hover:-translate-y-0.5 disabled:hover:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed gap-2 text-xs border border-sky-400/30"
           >
             <PlayCircle className="h-4 w-4 fill-white/20" /> Generate SOQL
           </Button>
@@ -2593,7 +2608,9 @@ AND Ticket_Numbers__c IN (
         })}
       </div>
 
-      <SOQLWorkflowStepper modeLabel={workflowStepperConfig.modeLabel} steps={workflowStepperConfig.steps} />
+      {!(isAssetTransfer && ASSET_TRANSFER_MAINTENANCE) && (
+        <SOQLWorkflowStepper modeLabel={workflowStepperConfig.modeLabel} steps={workflowStepperConfig.steps} />
+      )}
 
       <div className="grid gap-5 grid-cols-1 xl:grid-cols-12 lg:gap-6">
         <motion.div
@@ -2781,6 +2798,27 @@ AND Ticket_Numbers__c IN (
                 changeCancellationInputMode={changeCancellationInputMode}
                 algo1Result={algo1Result}
               />
+            ) : ASSET_TRANSFER_MAINTENANCE ? (
+              <motion.div
+                key="asset-transfer-maintenance-left"
+                variants={cardItemVariants}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                className="rounded-3xl border border-amber-500/30 bg-amber-500/[0.06] dark:bg-amber-500/[0.05] backdrop-blur-md p-5 sm:p-6 space-y-3"
+              >
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                  <Wrench className="h-3 w-3" />
+                  Temporarily Disabled
+                </div>
+                <h3 className="text-base font-black tracking-tight text-foreground">
+                  Asset Transfer Unavailable
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Inputs and SOQL generation for Asset Transfer are paused while maintenance is under process.
+                  Please choose any other preset above to continue working.
+                </p>
+              </motion.div>
             ) : (
               <AssetTransferStep1Card
                 assetTransferInputMode={assetTransferInputMode}
@@ -2907,39 +2945,68 @@ AND Ticket_Numbers__c IN (
                 initial="hidden"
                 animate="visible"
                 exit="exit"
-                className="grid grid-cols-1 xl:grid-cols-2 gap-6 w-full"
+                className={
+                  ASSET_TRANSFER_MAINTENANCE
+                    ? "w-full flex flex-col"
+                    : "grid grid-cols-1 xl:grid-cols-2 gap-6 w-full"
+                }
               >
-                <AssetTransferWorkspace
-                  assetTransferComponentSOQL={assetTransferComponentSOQL}
-                  assetTransferAccountSOQL={assetTransferAccountSOQL}
-                  assetSOQLResult={assetSOQLResult}
-                  setAssetSOQLResult={setAssetSOQLResult}
-                  accountSOQLResult={accountSOQLResult}
-                  setAccountSOQLResult={setAccountSOQLResult}
-                  transferOutput={transferOutput}
-                  setTransferOutput={setTransferOutput}
-                  transferDebug={transferDebug}
-                  setTransferDebug={setTransferDebug}
-                  transferModeTab={transferModeTab}
-                  setTransferModeTab={setTransferModeTab}
-                  transferEmailText={transferEmailText}
-                  transferPostText={transferPostText}
-                  customTransferEmail={customTransferEmail}
-                  setCustomTransferEmail={setCustomTransferEmail}
-                  customTransferPost={customTransferPost}
-                  setCustomTransferPost={setCustomTransferPost}
-                  transferListStyle={transferListStyle}
-                  setTransferListStyle={setTransferListStyle}
-                  activeTransferPairs={activeTransferPairs}
-                  transferPendingExceptions={transferPendingExceptions}
-                  handleProcessTransfer={handleProcessTransfer}
-                  handleDownloadTransfer={handleDownloadTransfer}
-                  handleCopy={handleCopy}
-                  handleCopyTransferEmail={handleCopyTransferEmail}
-                  handleCopyTransferPost={handleCopyTransferPost}
-                  handleCopyTransferTab={handleCopyTransferTab}
-                  handleCopySubject={handleCopySubject}
-                />
+                {ASSET_TRANSFER_MAINTENANCE ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-3xl border border-amber-500/30 bg-white/60 dark:bg-[#0b0c10]/65 backdrop-blur-md shadow-xl p-8 sm:p-12 flex flex-col items-center justify-center text-center gap-4 min-h-[340px]"
+                  >
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 shadow-inner">
+                      <Wrench className="h-8 w-8" />
+                    </div>
+                    <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/35 bg-amber-500/10 px-3.5 py-1 text-[11px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
+                      Temporarily Disabled
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">
+                      Maintenance Under Process
+                    </h2>
+                    <p className="max-w-lg text-sm sm:text-base leading-relaxed text-muted-foreground">
+                      The <strong className="text-foreground">Asset Transfer</strong> page is temporarily disabled while
+                      maintenance is under process. Kindly wait until the fix is deployed.
+                    </p>
+                    <p className="text-xs text-muted-foreground/80">
+                      Only Asset Transfer is affected — all other SOQL Generator workflows remain available.
+                    </p>
+                  </div>
+                ) : (
+                  <AssetTransferWorkspace
+                    assetTransferComponentSOQL={assetTransferComponentSOQL}
+                    assetTransferAccountSOQL={assetTransferAccountSOQL}
+                    assetSOQLResult={assetSOQLResult}
+                    setAssetSOQLResult={setAssetSOQLResult}
+                    accountSOQLResult={accountSOQLResult}
+                    setAccountSOQLResult={setAccountSOQLResult}
+                    transferOutput={transferOutput}
+                    setTransferOutput={setTransferOutput}
+                    transferDebug={transferDebug}
+                    setTransferDebug={setTransferDebug}
+                    transferModeTab={transferModeTab}
+                    setTransferModeTab={setTransferModeTab}
+                    transferEmailText={transferEmailText}
+                    transferPostText={transferPostText}
+                    customTransferEmail={customTransferEmail}
+                    setCustomTransferEmail={setCustomTransferEmail}
+                    customTransferPost={customTransferPost}
+                    setCustomTransferPost={setCustomTransferPost}
+                    transferListStyle={transferListStyle}
+                    setTransferListStyle={setTransferListStyle}
+                    activeTransferPairs={activeTransferPairs}
+                    transferPendingExceptions={transferPendingExceptions}
+                    handleProcessTransfer={handleProcessTransfer}
+                    handleDownloadTransfer={handleDownloadTransfer}
+                    handleCopy={handleCopy}
+                    handleCopyTransferEmail={handleCopyTransferEmail}
+                    handleCopyTransferPost={handleCopyTransferPost}
+                    handleCopyTransferTab={handleCopyTransferTab}
+                    handleCopySubject={handleCopySubject}
+                  />
+                )}
               </motion.div>
             )}
 
