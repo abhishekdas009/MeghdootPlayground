@@ -465,7 +465,12 @@ export function AssetTransferWorkspace({
                     <textarea
                       value={transferEmailText}
                       onChange={(e) => setCustomTransferEmail(e.target.value)}
-                      className="w-full flex-1 min-h-[150px] p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-black/30 font-sans text-xs leading-relaxed text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-none select-text shadow-inner"
+                      className={cn(
+                        "w-full flex-1 min-h-[150px] p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-black/30 leading-relaxed text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-none select-text shadow-inner",
+                        transferListStyle === "tabular"
+                          ? "font-mono text-[11px] whitespace-pre overflow-x-auto"
+                          : "font-sans text-xs"
+                      )}
                       placeholder="Generated email will appear here..."
                     />
                   </div>
@@ -543,8 +548,9 @@ export function AssetTransferWorkspace({
                     <div className="inline-flex items-center p-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
                       {(
                         [
-                          ["bullets", "• Bullets"],
+                          ["tabular", "⊞ Tabular"],
                           ["numbered", "1. Numbered"],
+                          ["bullets", "• Bullets"],
                         ] as const
                       ).map(([styleKey, label]) => (
                         <button
@@ -572,14 +578,26 @@ export function AssetTransferWorkspace({
                     <textarea
                       value={transferPostText}
                       onChange={(e) => setCustomTransferPost(e.target.value)}
-                      className="w-full flex-1 min-h-[150px] p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-black/30 font-sans text-xs leading-relaxed text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 resize-none select-text shadow-inner"
+                      className={cn(
+                        "w-full flex-1 min-h-[150px] p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-black/30 leading-relaxed text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 resize-none select-text shadow-inner",
+                        transferListStyle === "tabular"
+                          ? "font-mono text-[11px] whitespace-pre overflow-x-auto"
+                          : "font-sans text-xs"
+                      )}
                       placeholder="Generated post will appear here..."
                     />
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1">
                     <span className="font-medium">
-                      {activeTransferPairs.length} Component{activeTransferPairs.length === 1 ? "" : "s"} in Feed Post
+                      {activeTransferPairs.length > 0 ? `${activeTransferPairs.length} Transferred` : ""}
+                      {activeTransferPairs.length > 0 && transferPendingExceptions.length > 0 ? ", " : ""}
+                      {transferPendingExceptions.length > 0
+                        ? `${transferPendingExceptions.length} Pending (Draft/AMC)`
+                        : ""}
+                      {activeTransferPairs.length === 0 && transferPendingExceptions.length === 0
+                        ? "0 Components in Feed Post"
+                        : ""}
                     </span>
                     {customTransferPost !== null && (
                       <button

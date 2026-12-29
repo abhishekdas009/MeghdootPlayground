@@ -38,20 +38,20 @@ import {
 import {
   buildTSVRow,
   hasOneSeriesSapCustomerId,
-  parseAccountResult,
-  parseAssetResult,
   parseAssetTransferPairs,
   parseCaseIds,
   parseComponentIds,
   SALESFORCE_ID_REGEX,
 } from "@/lib/parsers";
 import {
+  buildAssetTransferEmailHtml,
+  buildAssetTransferEmailText,
+  buildAssetTransferPostHtml,
+  buildAssetTransferPostText,
   buildBalancedAssignments,
   buildCancellationSOQLBatchDescriptors,
   buildCaseAssignmentOutput,
   buildCaseAssignmentRows,
-  buildPendingAsciiTable,
-  buildPendingHtmlTable,
   buildQuantityConfig,
   buildQuantityWiseAssignments,
   cleanTicket,
@@ -63,6 +63,7 @@ import {
   getTicketStats,
   isValidOwnerRecord,
   mergeCancellationBatchPaste,
+  processAssetTransfer,
   requestJson,
   transformStatus,
   type CancellationBatchPasteEntry,
@@ -100,8 +101,8 @@ import {
 } from "lucide-react";
 
 // Temporarily disable only the Asset Transfer workflow while maintenance is underway.
-// Flip to `false` once the fix is deployed to restore normal Asset Transfer behavior.
-const ASSET_TRANSFER_MAINTENANCE = true;
+// Keep `false` in UAT/local dev to continue working; set `true` in production if needed.
+const ASSET_TRANSFER_MAINTENANCE = false;
 
 const ChildDetailsWorkspace = dynamic(() =>
   import("@/components/soql/child-details-workspace").then((m) => m.ChildDetailsWorkspace)
@@ -580,139 +581,27 @@ export default function SOQLGeneratorPage() {
   const ticketStats = React.useMemo(() => getTicketStats(parsedTickets), [parsedTickets]);
   const assetPairs = React.useMemo(() => parseAssetTransferPairs(assetTransferInput), [assetTransferInput]);
 
-  const activeTransferPairs = React.useMemo(
-    () => (transferSuccessfulPairs.length > 0 ? transferSuccessfulPairs : assetPairs),
-    [transferSuccessfulPairs, assetPairs]
+  const activeTransferPairs = transferSuccessfulPairs;
+
+  const defaultTransferEmail = React.useMemo(
+    () => buildAssetTransferEmailText(activeTransferPairs, transferPendingExceptions, transferListStyle),
+    [activeTransferPairs, transferPendingExceptions, transferListStyle]
   );
 
-  const defaultTransferEmail = React.useMemo(() => {
-    if (activeTransferPairs.length === 0 && transferPendingExceptions.length === 0) return "";
-    const hasCompleted = activeTransferPairs.length > 0;
-    const hasPending = transferPendingExceptions.length > 0;
-    const lines: string[] = ["Hi Team,", ""];
+  const defaultTransferEmailHtml = React.useMemo(
+    () => buildAssetTransferEmailHtml(activeTransferPairs, transferPendingExceptions, transferListStyle),
+    [activeTransferPairs, transferPendingExceptions, transferListStyle]
+  );
 
-    if (transferListStyle === "tabular") {
-      if (hasCompleted && hasPending) {
-        lines.push("Please find below the asset transfer status:", "", "1. Asset Transfer Completed", "");
-        activeTransferPairs.forEach((pair) => {
-          lines.push(`Component ID ${pair.componentId} has been successfully transferred to Customer ID ${pair.newCid}.`);
-        });
-        lines.push(
-          "",
-          "Please find below the asset transfer status for the respective Component IDs:",
-          "",
-          buildPendingAsciiTable(transferPendingExceptions),
-          "",
-          "Please take the necessary action for the pending cases accordingly."
-        );
-      } else if (hasPending && !hasCompleted) {
-        lines.push(
-          "Please find below the asset transfer status for the respective Component IDs:",
-          "",
-          buildPendingAsciiTable(transferPendingExceptions),
-          "",
-          "Please take the necessary action for the pending cases accordingly."
-        );
-      } else {
-        lines.push("Please find below the asset transfer status:", "", "1. Asset Transfer Completed", "");
-        activeTransferPairs.forEach((pair) => {
-          lines.push(`Component ID ${pair.componentId} has been successfully transferred to Customer ID ${pair.newCid}.`);
-        });
-        lines.push("", "Please consider the above updates and take the necessary action accordingly.");
-      }
-      return lines.join("\n");
-    }
+  const defaultTransferPost = React.useMemo(
+    () => buildAssetTransferPostText(activeTransferPairs, transferPendingExceptions, transferListStyle),
+    [activeTransferPairs, transferPendingExceptions, transferListStyle]
+  );
 
-    if (transferListStyle === "numbered") {
-      lines.push("Please find below the asset transfer status:", "");
-      let sectionNumber = 1;
-      if (hasCompleted) {
-        lines.push(`${sectionNumber}. Asset Transfer Completed`, "");
-        activeTransferPairs.forEach((pair) => {
-          lines.push(`Component ID ${pair.componentId} has been successfully transferred to Customer ID ${pair.newCid}.`);
-        });
-        lines.push("");
-        sectionNumber++;
-      }
-      const draftItems = transferPendingExceptions.filter((e) => e.status === "Draft");
-      if (draftItems.length > 0) {
-        lines.push(`${sectionNumber}. Draft – Asset Registration Pending`, "");
-        draftItems.forEach((item) => {
-          lines.push(
-            `Component ID ${item.componentId} – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.`
-          );
-        });
-        lines.push("");
-        sectionNumber++;
-      }
-      const amcItems = transferPendingExceptions.filter((e) => e.status === "AMC");
-      if (amcItems.length > 0) {
-        lines.push(`${sectionNumber}. AMC – Asset Transfer Pending`, "");
-        amcItems.forEach((item) => {
-          lines.push(
-            `Component ID ${item.componentId} – Kindly coordinate with the CBO Team to complete the asset transfer.`
-          );
-        });
-        lines.push("");
-      }
-      lines.push("Please consider the above updates and take the necessary action accordingly.");
-      return lines.join("\n");
-    }
-
-    lines.push("Please find below the asset transfer status:", "");
-    if (hasCompleted) {
-      lines.push("• Asset Transfer Completed:");
-      activeTransferPairs.forEach((pair) => {
-        lines.push(`  - Component ID ${pair.componentId} has been successfully transferred to Customer ID ${pair.newCid}.`);
-      });
-      lines.push("");
-    }
-    const draftItems = transferPendingExceptions.filter((e) => e.status === "Draft");
-    if (draftItems.length > 0) {
-      lines.push("• Draft – Asset Registration Pending:");
-      draftItems.forEach((item) => {
-        lines.push(
-          `  - Component ID ${item.componentId} – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.`
-        );
-      });
-      lines.push("");
-    }
-    const amcItems = transferPendingExceptions.filter((e) => e.status === "AMC");
-    if (amcItems.length > 0) {
-      lines.push("• AMC – Asset Transfer Pending:");
-      amcItems.forEach((item) => {
-        lines.push(
-          `  - Component ID ${item.componentId} – Kindly coordinate with the CBO Team to complete the asset transfer.`
-        );
-      });
-      lines.push("");
-    }
-    lines.push("Please consider the above updates and take the necessary action accordingly.");
-    return lines.join("\n");
-  }, [activeTransferPairs, transferPendingExceptions, transferListStyle]);
-
-  const defaultTransferPost = React.useMemo(() => {
-    if (activeTransferPairs.length === 0 && transferPendingExceptions.length === 0) return "";
-    const lines: string[] = ["Hi Team,", ""];
-    if (activeTransferPairs.length > 0) {
-      lines.push("Asset Transfer Completed:");
-      activeTransferPairs.forEach((pair) => {
-        lines.push(`- Component ID ${pair.componentId} transferred to Customer ID ${pair.newCid}`);
-      });
-      lines.push("");
-    }
-    if (transferPendingExceptions.length > 0) {
-      lines.push(
-        "Pending Asset Cases:",
-        buildPendingAsciiTable(transferPendingExceptions),
-        "",
-        "Please take the necessary action for the pending cases accordingly."
-      );
-    } else {
-      lines.push("Please consider the asset transfer activity completed.");
-    }
-    return lines.join("\n");
-  }, [activeTransferPairs, transferPendingExceptions]);
+  const defaultTransferPostHtml = React.useMemo(
+    () => buildAssetTransferPostHtml(activeTransferPairs, transferPendingExceptions, transferListStyle),
+    [activeTransferPairs, transferPendingExceptions, transferListStyle]
+  );
 
   const transferEmailText = customTransferEmail !== null ? customTransferEmail : defaultTransferEmail;
   const transferPostText = customTransferPost !== null ? customTransferPost : defaultTransferPost;
@@ -737,63 +626,16 @@ export default function SOQLGeneratorPage() {
   };
 
   const handleCopyTransferEmail = () => {
-    const hasCompleted = activeTransferPairs.length > 0;
-    const hasPending = transferPendingExceptions.length > 0;
-    let html = `<p>Hi Team,</p>`;
-
-    if (transferListStyle === "tabular") {
-      if (hasCompleted && hasPending) {
-        html += `<p>Please find below the asset transfer status:</p><p><b>1. Asset Transfer Completed</b></p>`;
-        html += `<p>${activeTransferPairs.map((p) => `Component ID <b>${p.componentId}</b> has been successfully transferred to Customer ID <b>${p.newCid}</b>.`).join("<br/>")}</p>`;
-        html += `<p>Please find below the asset transfer status for the respective Component IDs:</p>${buildPendingHtmlTable(transferPendingExceptions)}`;
-        html += `<p>Please take the necessary action for the pending cases accordingly.</p>`;
-      } else if (hasPending && !hasCompleted) {
-        html += `<p>Please find below the asset transfer status for the respective Component IDs:</p>${buildPendingHtmlTable(transferPendingExceptions)}`;
-        html += `<p>Please take the necessary action for the pending cases accordingly.</p>`;
-      } else {
-        html += `<p>Please find below the asset transfer status:</p><p><b>1. Asset Transfer Completed</b></p>`;
-        html += `<p>${activeTransferPairs.map((p) => `Component ID <b>${p.componentId}</b> has been successfully transferred to Customer ID <b>${p.newCid}</b>.`).join("<br/>")}</p>`;
-        html += `<p>Please consider the above updates and take the necessary action accordingly.</p>`;
-      }
-    } else if (transferListStyle === "numbered") {
-      html += `<p>Please find below the asset transfer status:</p>`;
-      let sNum = 1;
-      if (hasCompleted) {
-        html += `<p><b>${sNum}. Asset Transfer Completed</b></p><ol style="margin: 8px 0; padding-left: 20px;">${activeTransferPairs.map((p) => `<li>Component ID <b>${p.componentId}</b> has been successfully transferred to Customer ID <b>${p.newCid}</b>.</li>`).join("")}</ol>`;
-        sNum++;
-      }
-      const draftItems = transferPendingExceptions.filter((e) => e.status === "Draft");
-      if (draftItems.length > 0) {
-        html += `<p><b>${sNum}. Draft – Asset Registration Pending</b></p><ul style="margin: 8px 0; padding-left: 20px;">${draftItems.map((i) => `<li>Component ID <b>${i.componentId}</b> – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.</li>`).join("")}</ul>`;
-        sNum++;
-      }
-      const amcItems = transferPendingExceptions.filter((e) => e.status === "AMC");
-      if (amcItems.length > 0) {
-        html += `<p><b>${sNum}. AMC – Asset Transfer Pending</b></p><ul style="margin: 8px 0; padding-left: 20px;">${amcItems.map((i) => `<li>Component ID <b>${i.componentId}</b> – Kindly coordinate with the CBO Team to complete the asset transfer.</li>`).join("")}</ul>`;
-      }
-      html += `<p>Please consider the above updates and take the necessary action accordingly.</p>`;
-    } else {
-      html += `<p>Please find below the asset transfer status:</p>`;
-      if (hasCompleted) {
-        html += `<p><b>• Asset Transfer Completed</b></p><ul style="margin: 8px 0; padding-left: 20px;">${activeTransferPairs.map((p) => `<li>Component ID <b>${p.componentId}</b> has been successfully transferred to Customer ID <b>${p.newCid}</b>.</li>`).join("")}</ul>`;
-      }
-      const draftItems = transferPendingExceptions.filter((e) => e.status === "Draft");
-      if (draftItems.length > 0) {
-        html += `<p><b>• Draft – Asset Registration Pending</b></p><ul style="margin: 8px 0; padding-left: 20px;">${draftItems.map((i) => `<li>Component ID <b>${i.componentId}</b> – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.</li>`).join("")}</ul>`;
-      }
-      const amcItems = transferPendingExceptions.filter((e) => e.status === "AMC");
-      if (amcItems.length > 0) {
-        html += `<p><b>• AMC – Asset Transfer Pending</b></p><ul style="margin: 8px 0; padding-left: 20px;">${amcItems.map((i) => `<li>Component ID <b>${i.componentId}</b> – Kindly coordinate with the CBO Team to complete the asset transfer.</li>`).join("")}</ul>`;
-      }
-      html += `<p>Please consider the above updates and take the necessary action accordingly.</p>`;
-    }
-
+    if (!transferEmailText.trim()) return;
+    const html = customTransferEmail === null ? defaultTransferEmailHtml : undefined;
     handleCopy(transferEmailText, html);
     toast.success("Asset transfer email copied to clipboard!");
   };
 
   const handleCopyTransferPost = () => {
-    handleCopy(transferPostText);
+    if (!transferPostText.trim()) return;
+    const html = customTransferPost === null && defaultTransferPostHtml ? defaultTransferPostHtml : undefined;
+    handleCopy(transferPostText, html);
     toast.success("Asset transfer post copied to clipboard!");
   };
 
@@ -1281,116 +1123,31 @@ AND Ticket_Numbers__c IN (
   }, [assetPairs, formatTicketsForSOQL]);
 
   const handleProcessTransfer = () => {
-    const assetData = parseAssetResult(assetSOQLResult);
-    const accountData = parseAccountResult(accountSOQLResult);
-    if (Object.keys(assetData).length === 0) {
+    const result = processAssetTransfer(assetPairs, assetSOQLResult, accountSOQLResult);
+    if (!result.hasAssetData) {
       toast.error("Paste Asset SOQL result first");
       return;
     }
-    if (Object.keys(accountData).length === 0) {
+    if (!result.hasAccountData) {
       toast.error("Paste Account SOQL result first");
       return;
     }
 
-    const rows: string[] = ['"_","Id","AccountId"'];
-    const debugLines: string[] = [];
-    const missingAssets: string[] = [];
-    const missingCids: string[] = [];
-    const successfulPairsList: Array<{ componentId: string; newCid: string }> = [];
-    const pendingExceptionsList: PendingTransferException[] = [];
-
-    for (const pair of assetPairs) {
-      const assetRow = assetData[pair.componentId];
-      if (!assetRow) {
-        missingAssets.push(pair.componentId);
-        debugLines.push(`❌ ${pair.componentId} → Asset not found in Component SOQL result`);
-        continue;
-      }
-
-      const status = (assetRow.status || "").trim();
-      const obligation = (assetRow.asset_obligation__c || assetRow.obligation || assetRow.asset_obligation || "").trim();
-      if (status.toLowerCase() === "draft") {
-        pendingExceptionsList.push({
-          componentId: pair.componentId,
-          newCid: pair.newCid,
-          status: "Draft",
-          remark:
-            "Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.",
-        });
-        debugLines.push(`⚠️ ${pair.componentId} → Skipped (Draft: Asset registration pending with SSG Team)`);
-        continue;
-      }
-
-      if (
-        obligation.toUpperCase() === "AMC" ||
-        obligation.toLowerCase().includes("amc") ||
-        status.toUpperCase() === "AMC"
-      ) {
-        pendingExceptionsList.push({
-          componentId: pair.componentId,
-          newCid: pair.newCid,
-          status: "AMC",
-          remark: "Kindly coordinate with the CBO Team to complete the asset transfer.",
-        });
-        debugLines.push(`⚠️ ${pair.componentId} → Skipped (AMC: Asset transfer pending with CBO Team)`);
-        continue;
-      }
-
-      const accountId = accountData[pair.newCid];
-      if (!accountId) {
-        missingCids.push(pair.newCid);
-        debugLines.push(`❌ ${pair.componentId} → CID ${pair.newCid} not found in Account SOQL result`);
-        continue;
-      }
-
-      const recordType = assetRow.record_type__c || assetRow.recordtype || "";
-      if (recordType.toLowerCase().includes("component")) {
-        const childAssetId = assetRow.id;
-        const parentAssetId = assetRow["parent.id"] || assetRow.parentid || assetRow.parent_id;
-        let added = false;
-        const addedIds: string[] = [];
-
-        if (parentAssetId) {
-          rows.push(`"[Asset]","${parentAssetId}","${accountId}"`);
-          addedIds.push(`${parentAssetId} (Parent.Id)`);
-          added = true;
-        }
-        if (childAssetId && childAssetId !== parentAssetId) {
-          rows.push(`"[Asset]","${childAssetId}","${accountId}"`);
-          addedIds.push(`${childAssetId} (Child.Id)`);
-          added = true;
-        }
-        if (!added) {
-          debugLines.push(`❌ ${pair.componentId} → No valid asset ID found`);
-          continue;
-        }
-        successfulPairsList.push(pair);
-        debugLines.push(`✅ ${pair.componentId} → ${addedIds.join(" & ")} | CID ${pair.newCid} → ${accountId}`);
-      } else {
-        const assetId = assetRow.id;
-        if (!assetId) {
-          debugLines.push(`❌ ${pair.componentId} → No valid asset ID found`);
-          continue;
-        }
-        rows.push(`"[Asset]","${assetId}","${accountId}"`);
-        successfulPairsList.push(pair);
-        debugLines.push(`✅ ${pair.componentId} → ${assetId} (Asset.Id) | CID ${pair.newCid} → ${accountId}`);
-      }
-    }
-
-    setTransferSuccessfulPairs(successfulPairsList);
-    setTransferPendingExceptions(pendingExceptionsList);
+    setTransferSuccessfulPairs(result.successfulPairs);
+    setTransferPendingExceptions(result.pendingExceptions);
     setCustomTransferEmail(null);
     setCustomTransferPost(null);
-    setTransferOutput(rows.length > 1 ? rows.join("\n") : "");
-    setTransferDebug(debugLines.join("\n"));
+    setTransferOutput(result.output);
+    setTransferDebug(result.debugLines.join("\n"));
 
-    if (rows.length === 1 && pendingExceptionsList.length === 0) {
-      toast.error(`No records generated. Missing: ${missingAssets.length} assets, ${missingCids.length} CIDs`);
+    if (result.rowCount === 0 && result.pendingExceptions.length === 0) {
+      toast.error(`No records generated. Missing: ${result.missingAssets.length} assets, ${result.missingCids.length} CIDs`);
     } else {
       const summaryMsg: string[] = [];
-      if (rows.length > 1) summaryMsg.push(`${rows.length - 1} transfer rows`);
-      if (pendingExceptionsList.length > 0) summaryMsg.push(`${pendingExceptionsList.length} pending exceptions (Draft/AMC)`);
+      if (result.rowCount > 0) summaryMsg.push(`${result.rowCount} transfer rows`);
+      if (result.pendingExceptions.length > 0) {
+        summaryMsg.push(`${result.pendingExceptions.length} pending exceptions (Draft/AMC)`);
+      }
       toast.success(`Processed: ${summaryMsg.join(", ")}`);
     }
   };
@@ -2019,6 +1776,10 @@ AND Ticket_Numbers__c IN (
     setAccountSOQLResult("");
     setTransferOutput("");
     setTransferDebug("");
+    setTransferSuccessfulPairs([]);
+    setTransferPendingExceptions([]);
+    setCustomTransferEmail(null);
+    setCustomTransferPost(null);
     setChildDetailsInput("");
     setCustomChildDetailsEmail(null);
     setCustomChildDetailsPost(null);

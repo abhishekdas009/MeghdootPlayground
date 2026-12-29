@@ -11,8 +11,11 @@ import {
   getRowValue,
   getSalesforceRecordKey,
   hasAnyHeader,
+  parseAccountResult,
+  parseAssetResult,
   parseCSVLine,
   parseSOQLResultWithHeaders,
+  type AssetTransferPair,
 } from "./parsers";
 import { isEntityLockedError } from "./cancellation-algo";
 
@@ -1156,6 +1159,76 @@ export function transformStatus(
   return result.join("\n");
 }
 
+export type AssetTransferDispatchStyle = "tabular" | "numbered" | "bullets";
+
+function escapeTransferHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatTransferSummaryCounts(completedCount: number, pendingCount: number): string {
+  const parts: string[] = [];
+  if (completedCount > 0) parts.push(`${completedCount} Completed`);
+  if (pendingCount > 0) parts.push(`${pendingCount} Pending`);
+  return parts.join(", ");
+}
+
+export function buildCompletedTransferAsciiTable(pairs: readonly AssetTransferPair[]): string {
+  if (pairs.length === 0) return "";
+  const remark = "Successfully transferred";
+  const headers = ["#", "Component ID", "Transferred To (Customer ID)", "Status", "Remarks"] as const;
+  const rows = pairs.map((pair, index) => [
+    String(index + 1),
+    pair.componentId,
+    pair.newCid,
+    "Completed",
+    remark,
+  ]);
+  const widths = headers.map((header, colIdx) =>
+    Math.max(header.length, ...rows.map((row) => (row[colIdx] ?? "").length))
+  );
+  const pad = (str: string, width: number) => str + " ".repeat(Math.max(0, width - str.length));
+  const border = `+${widths.map((w) => "-".repeat(w + 2)).join("+")}+`;
+  const headerLine = `| ${headers.map((h, i) => pad(h, widths[i] ?? 0)).join(" | ")} |`;
+  const bodyLines = rows.map((row) => `| ${row.map((cell, i) => pad(cell, widths[i] ?? 0)).join(" | ")} |`);
+  return [border, headerLine, border, ...bodyLines, border].join("\n");
+}
+
+export function buildCompletedTransferHtmlTable(pairs: readonly AssetTransferPair[]): string {
+  if (pairs.length === 0) return "";
+  const rowsHtml = pairs
+    .map((pair, index) => {
+      const rowBg = index % 2 === 1 ? "#f8fafc" : "#ffffff";
+      return `    <tr style="background-color: ${rowBg};">
+      <td style="border: 1px solid #94a3b8; padding: 7px 10px; text-align: center; vertical-align: top; color: #334155;">${index + 1}</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; font-family: Consolas, Menlo, monospace; font-weight: 600; color: #0f172a;">${escapeTransferHtml(pair.componentId)}</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; font-family: Consolas, Menlo, monospace; font-weight: 600; color: #0f172a;">${escapeTransferHtml(pair.newCid)}</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; font-weight: bold; color: #166534; background-color: #f0fdf4;">Completed</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; color: #334155;">Successfully transferred</td>
+    </tr>`;
+    })
+    .join("\n");
+
+  return `<table style="border-collapse: collapse; width: 100%; border: 1px solid #94a3b8; font-family: Calibri, Arial, sans-serif; font-size: 13px; margin: 10px 0 14px;">
+  <thead>
+    <tr style="background-color: #f1f5f9;">
+      <th style="border: 1px solid #94a3b8; padding: 8px 10px; text-align: center; font-weight: bold; color: #0f172a; width: 44px;">#</th>
+      <th style="border: 1px solid #94a3b8; padding: 8px 12px; text-align: left; font-weight: bold; color: #0f172a; width: 22%;">Component ID</th>
+      <th style="border: 1px solid #94a3b8; padding: 8px 12px; text-align: left; font-weight: bold; color: #0f172a; width: 24%;">Transferred To (Customer ID)</th>
+      <th style="border: 1px solid #94a3b8; padding: 8px 12px; text-align: left; font-weight: bold; color: #0f172a; width: 14%;">Status</th>
+      <th style="border: 1px solid #94a3b8; padding: 8px 12px; text-align: left; font-weight: bold; color: #0f172a;">Remarks</th>
+    </tr>
+  </thead>
+  <tbody>
+${rowsHtml}
+  </tbody>
+</table>`;
+}
+
 export function buildPendingAsciiTable(exceptions: PendingTransferException[]): string {
   if (exceptions.length === 0) return "";
   const amcIds = exceptions.filter((e) => e.status === "AMC").map((e) => e.componentId);
@@ -1199,38 +1272,356 @@ export function buildPendingAsciiTable(exceptions: PendingTransferException[]): 
 
 export function buildPendingHtmlTable(exceptions: PendingTransferException[]): string {
   if (exceptions.length === 0) return "";
-  const amcIds = exceptions.filter((e) => e.status === "AMC").map((e) => e.componentId);
-  const draftIds = exceptions.filter((e) => e.status === "Draft").map((e) => e.componentId);
+  const amcIds = exceptions.filter((e) => e.status === "AMC").map((e) => escapeTransferHtml(e.componentId));
+  const draftIds = exceptions.filter((e) => e.status === "Draft").map((e) => escapeTransferHtml(e.componentId));
   const rows: string[] = [];
 
   if (amcIds.length > 0) {
-    rows.push(`    <tr>
-      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-family: monospace, sans-serif;">${amcIds.join("<br/>")}</td>
-      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-weight: bold;">AMC</td>
-      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top;">Kindly coordinate with the CBO Team to complete the asset transfer.</td>
+    rows.push(`    <tr style="background-color: #ffffff;">
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; font-family: Consolas, Menlo, monospace; font-weight: 600; color: #0f172a;">${amcIds.join("<br/>")}</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; font-weight: bold; color: #92400e; background-color: #fffbeb;">AMC</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; color: #334155;">Kindly coordinate with the CBO Team to complete the asset transfer.</td>
     </tr>`);
   }
 
   if (draftIds.length > 0) {
-    rows.push(`    <tr>
-      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-family: monospace, sans-serif;">${draftIds.join("<br/>")}</td>
-      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top; font-weight: bold;">Draft</td>
-      <td style="border: 1px solid #444; padding: 6px 12px; vertical-align: top;">Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.</td>
+    rows.push(`    <tr style="background-color: #f8fafc;">
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; font-family: Consolas, Menlo, monospace; font-weight: 600; color: #0f172a;">${draftIds.join("<br/>")}</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; font-weight: bold; color: #991b1b; background-color: #fef2f2;">Draft</td>
+      <td style="border: 1px solid #94a3b8; padding: 7px 12px; vertical-align: top; color: #334155;">Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.</td>
     </tr>`);
   }
 
-  return `<table style="border-collapse: collapse; width: 100%; border: 1px solid #444; font-family: Calibri, Arial, sans-serif; font-size: 13px; margin: 12px 0;">
+  return `<table style="border-collapse: collapse; width: 100%; border: 1px solid #94a3b8; font-family: Calibri, Arial, sans-serif; font-size: 13px; margin: 10px 0 14px;">
   <thead>
-    <tr style="background-color: #f2f2f2;">
-      <th style="border: 1px solid #444; padding: 8px 12px; text-align: left; font-weight: bold; width: 25%;">Component ID</th>
-      <th style="border: 1px solid #444; padding: 8px 12px; text-align: left; font-weight: bold; width: 15%;">Status</th>
-      <th style="border: 1px solid #444; padding: 8px 12px; text-align: left; font-weight: bold;">Remarks / Required Action</th>
+    <tr style="background-color: #f1f5f9;">
+      <th style="border: 1px solid #94a3b8; padding: 8px 12px; text-align: left; font-weight: bold; color: #0f172a; width: 25%;">Component ID</th>
+      <th style="border: 1px solid #94a3b8; padding: 8px 12px; text-align: left; font-weight: bold; color: #0f172a; width: 14%;">Status</th>
+      <th style="border: 1px solid #94a3b8; padding: 8px 12px; text-align: left; font-weight: bold; color: #0f172a;">Remarks / Required Action</th>
     </tr>
   </thead>
   <tbody>
 ${rows.join("\n")}
   </tbody>
 </table>`;
+}
+
+export function buildAssetTransferEmailText(
+  completedPairs: readonly AssetTransferPair[],
+  pendingExceptions: PendingTransferException[],
+  style: AssetTransferDispatchStyle
+): string {
+  if (completedPairs.length === 0 && pendingExceptions.length === 0) return "";
+  const hasCompleted = completedPairs.length > 0;
+  const hasPending = pendingExceptions.length > 0;
+  const summary = formatTransferSummaryCounts(completedPairs.length, pendingExceptions.length);
+  const lines: string[] = [
+    "Hi Team,",
+    "",
+    `Please find below the asset transfer status summary (${summary}):`,
+    "",
+  ];
+
+  if (style === "tabular") {
+    let sectionNumber = 1;
+    if (hasCompleted) {
+      lines.push(
+        `${sectionNumber}. Asset Transfer Completed (Total: ${completedPairs.length})`,
+        "",
+        buildCompletedTransferAsciiTable(completedPairs),
+        ""
+      );
+      sectionNumber += 1;
+    }
+    if (hasPending) {
+      lines.push(
+        `${sectionNumber}. Pending Asset Transfer Exceptions (Total: ${pendingExceptions.length})`,
+        "",
+        buildPendingAsciiTable(pendingExceptions),
+        ""
+      );
+    }
+    lines.push(
+      hasPending
+        ? "Please take the necessary action for the pending cases accordingly."
+        : "Please consider the above updates and take the necessary action accordingly."
+    );
+    return lines.join("\n");
+  }
+
+  const draftItems = pendingExceptions.filter((e) => e.status === "Draft");
+  const amcItems = pendingExceptions.filter((e) => e.status === "AMC");
+
+  if (style === "numbered") {
+    let sectionNumber = 1;
+    if (hasCompleted) {
+      lines.push(`${sectionNumber}. Asset Transfer Completed (Total: ${completedPairs.length})`, "");
+      completedPairs.forEach((pair, idx) => {
+        lines.push(
+          `${idx + 1}. Component ID ${pair.componentId} has been successfully transferred to Customer ID ${pair.newCid}.`
+        );
+      });
+      lines.push("");
+      sectionNumber += 1;
+    }
+    if (draftItems.length > 0) {
+      lines.push(`${sectionNumber}. Draft – Asset Registration Pending (Total: ${draftItems.length})`, "");
+      draftItems.forEach((item, idx) => {
+        lines.push(
+          `${idx + 1}. Component ID ${item.componentId} – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.`
+        );
+      });
+      lines.push("");
+      sectionNumber += 1;
+    }
+    if (amcItems.length > 0) {
+      lines.push(`${sectionNumber}. AMC – Asset Transfer Pending (Total: ${amcItems.length})`, "");
+      amcItems.forEach((item, idx) => {
+        lines.push(
+          `${idx + 1}. Component ID ${item.componentId} – Kindly coordinate with the CBO Team to complete the asset transfer.`
+        );
+      });
+      lines.push("");
+    }
+    lines.push("Please consider the above updates and take the necessary action accordingly.");
+    return lines.join("\n");
+  }
+
+  if (hasCompleted) {
+    lines.push(`• Asset Transfer Completed (Total: ${completedPairs.length}):`);
+    completedPairs.forEach((pair) => {
+      lines.push(
+        `  - Component ID ${pair.componentId} has been successfully transferred to Customer ID ${pair.newCid}.`
+      );
+    });
+    lines.push("");
+  }
+  if (draftItems.length > 0) {
+    lines.push(`• Draft – Asset Registration Pending (Total: ${draftItems.length}):`);
+    draftItems.forEach((item) => {
+      lines.push(
+        `  - Component ID ${item.componentId} – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.`
+      );
+    });
+    lines.push("");
+  }
+  if (amcItems.length > 0) {
+    lines.push(`• AMC – Asset Transfer Pending (Total: ${amcItems.length}):`);
+    amcItems.forEach((item) => {
+      lines.push(
+        `  - Component ID ${item.componentId} – Kindly coordinate with the CBO Team to complete the asset transfer.`
+      );
+    });
+    lines.push("");
+  }
+  lines.push("Please consider the above updates and take the necessary action accordingly.");
+  return lines.join("\n");
+}
+
+export function buildAssetTransferEmailHtml(
+  completedPairs: readonly AssetTransferPair[],
+  pendingExceptions: PendingTransferException[],
+  style: AssetTransferDispatchStyle
+): string {
+  if (completedPairs.length === 0 && pendingExceptions.length === 0) return "";
+  const hasCompleted = completedPairs.length > 0;
+  const hasPending = pendingExceptions.length > 0;
+  const summary = formatTransferSummaryCounts(completedPairs.length, pendingExceptions.length);
+  const parts: string[] = [
+    "<p>Hi Team,</p>",
+    `<p>Please find below the asset transfer status summary (<b>${escapeTransferHtml(summary)}</b>):</p>`,
+  ];
+
+  if (style === "tabular") {
+    let sectionNumber = 1;
+    if (hasCompleted) {
+      parts.push(
+        `<p><b>${sectionNumber}. Asset Transfer Completed (Total: ${completedPairs.length})</b></p>${buildCompletedTransferHtmlTable(completedPairs)}`
+      );
+      sectionNumber += 1;
+    }
+    if (hasPending) {
+      parts.push(
+        `<p><b>${sectionNumber}. Pending Asset Transfer Exceptions (Total: ${pendingExceptions.length})</b></p>${buildPendingHtmlTable(pendingExceptions)}`
+      );
+    }
+    parts.push(
+      hasPending
+        ? "<p>Please take the necessary action for the pending cases accordingly.</p>"
+        : "<p>Please consider the above updates and take the necessary action accordingly.</p>"
+    );
+    return parts.join("");
+  }
+
+  const draftItems = pendingExceptions.filter((e) => e.status === "Draft");
+  const amcItems = pendingExceptions.filter((e) => e.status === "AMC");
+
+  if (style === "numbered") {
+    let sectionNumber = 1;
+    if (hasCompleted) {
+      parts.push(
+        `<p><b>${sectionNumber}. Asset Transfer Completed (Total: ${completedPairs.length})</b></p><ol style="margin: 8px 0; padding-left: 20px;">${completedPairs
+          .map(
+            (p) =>
+              `<li>Component ID <b>${escapeTransferHtml(p.componentId)}</b> has been successfully transferred to Customer ID <b>${escapeTransferHtml(p.newCid)}</b>.</li>`
+          )
+          .join("")}</ol>`
+      );
+      sectionNumber += 1;
+    }
+    if (draftItems.length > 0) {
+      parts.push(
+        `<p><b>${sectionNumber}. Draft – Asset Registration Pending (Total: ${draftItems.length})</b></p><ol style="margin: 8px 0; padding-left: 20px;">${draftItems
+          .map(
+            (i) =>
+              `<li>Component ID <b>${escapeTransferHtml(i.componentId)}</b> – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.</li>`
+          )
+          .join("")}</ol>`
+      );
+      sectionNumber += 1;
+    }
+    if (amcItems.length > 0) {
+      parts.push(
+        `<p><b>${sectionNumber}. AMC – Asset Transfer Pending (Total: ${amcItems.length})</b></p><ol style="margin: 8px 0; padding-left: 20px;">${amcItems
+          .map(
+            (i) =>
+              `<li>Component ID <b>${escapeTransferHtml(i.componentId)}</b> – Kindly coordinate with the CBO Team to complete the asset transfer.</li>`
+          )
+          .join("")}</ol>`
+      );
+    }
+    parts.push("<p>Please consider the above updates and take the necessary action accordingly.</p>");
+    return parts.join("");
+  }
+
+  if (hasCompleted) {
+    parts.push(
+      `<p><b>• Asset Transfer Completed (Total: ${completedPairs.length})</b></p><ul style="margin: 8px 0; padding-left: 20px;">${completedPairs
+        .map(
+          (p) =>
+            `<li>Component ID <b>${escapeTransferHtml(p.componentId)}</b> has been successfully transferred to Customer ID <b>${escapeTransferHtml(p.newCid)}</b>.</li>`
+        )
+        .join("")}</ul>`
+    );
+  }
+  if (draftItems.length > 0) {
+    parts.push(
+      `<p><b>• Draft – Asset Registration Pending (Total: ${draftItems.length})</b></p><ul style="margin: 8px 0; padding-left: 20px;">${draftItems
+        .map(
+          (i) =>
+            `<li>Component ID <b>${escapeTransferHtml(i.componentId)}</b> – Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer.</li>`
+        )
+        .join("")}</ul>`
+    );
+  }
+  if (amcItems.length > 0) {
+    parts.push(
+      `<p><b>• AMC – Asset Transfer Pending (Total: ${amcItems.length})</b></p><ul style="margin: 8px 0; padding-left: 20px;">${amcItems
+        .map(
+          (i) =>
+            `<li>Component ID <b>${escapeTransferHtml(i.componentId)}</b> – Kindly coordinate with the CBO Team to complete the asset transfer.</li>`
+        )
+        .join("")}</ul>`
+    );
+  }
+  parts.push("<p>Please consider the above updates and take the necessary action accordingly.</p>");
+  return parts.join("");
+}
+
+export function buildAssetTransferPostText(
+  completedPairs: readonly AssetTransferPair[],
+  pendingExceptions: PendingTransferException[],
+  style: AssetTransferDispatchStyle
+): string {
+  if (completedPairs.length === 0 && pendingExceptions.length === 0) return "";
+  const hasCompleted = completedPairs.length > 0;
+  const hasPending = pendingExceptions.length > 0;
+  const summary = formatTransferSummaryCounts(completedPairs.length, pendingExceptions.length);
+  const lines: string[] = [
+    "Hi Team,",
+    "",
+    `Asset Transfer Status Update (${summary}):`,
+    "",
+  ];
+
+  if (style === "tabular") {
+    if (hasCompleted) {
+      lines.push(
+        `Asset Transfer Completed (Total: ${completedPairs.length}):`,
+        buildCompletedTransferAsciiTable(completedPairs),
+        ""
+      );
+    }
+    if (hasPending) {
+      lines.push(
+        `Pending Asset Cases (Total: ${pendingExceptions.length}):`,
+        buildPendingAsciiTable(pendingExceptions),
+        ""
+      );
+    }
+    lines.push(
+      hasPending
+        ? "Please take the necessary action for the pending cases accordingly."
+        : "Please consider the asset transfer activity completed."
+    );
+    return lines.join("\n");
+  }
+
+  if (hasCompleted) {
+    lines.push(`Asset Transfer Completed (Total: ${completedPairs.length}):`);
+    completedPairs.forEach((pair, idx) => {
+      const prefix = style === "numbered" ? `${idx + 1}.` : "-";
+      lines.push(`${prefix} Component ID ${pair.componentId} -> Customer ID ${pair.newCid} (Completed)`);
+    });
+    lines.push("");
+  }
+
+  if (hasPending) {
+    lines.push(`Pending Asset Cases (Total: ${pendingExceptions.length}):`);
+    pendingExceptions.forEach((item, idx) => {
+      const prefix = style === "numbered" ? `${idx + 1}.` : "-";
+      lines.push(`${prefix} Component ID ${item.componentId} | ${item.status} — ${item.remark}`);
+    });
+    lines.push("");
+    lines.push("Please take the necessary action for the pending cases accordingly.");
+  } else {
+    lines.push("Please consider the asset transfer activity completed.");
+  }
+
+  return lines.join("\n");
+}
+
+export function buildAssetTransferPostHtml(
+  completedPairs: readonly AssetTransferPair[],
+  pendingExceptions: PendingTransferException[],
+  style: AssetTransferDispatchStyle
+): string {
+  if (style !== "tabular" || (completedPairs.length === 0 && pendingExceptions.length === 0)) {
+    return "";
+  }
+  const hasCompleted = completedPairs.length > 0;
+  const hasPending = pendingExceptions.length > 0;
+  const summary = formatTransferSummaryCounts(completedPairs.length, pendingExceptions.length);
+  const parts: string[] = [
+    "<p>Hi Team,</p>",
+    `<p><b>Asset Transfer Status Update (${escapeTransferHtml(summary)}):</b></p>`,
+  ];
+  if (hasCompleted) {
+    parts.push(
+      `<p><b>Asset Transfer Completed (Total: ${completedPairs.length}):</b></p>${buildCompletedTransferHtmlTable(completedPairs)}`
+    );
+  }
+  if (hasPending) {
+    parts.push(
+      `<p><b>Pending Asset Cases (Total: ${pendingExceptions.length}):</b></p>${buildPendingHtmlTable(pendingExceptions)}`
+    );
+  }
+  parts.push(
+    hasPending
+      ? "<p>Please take the necessary action for the pending cases accordingly.</p>"
+      : "<p>Please consider the asset transfer activity completed.</p>"
+  );
+  return parts.join("");
 }
 
 export interface CancellationBatchPasteEntry {
@@ -1541,5 +1932,186 @@ export function mergeCancellationBatchPaste(
     addedRecordCount,
     duplicateRecordCount,
     totalRecordCount: finalRecords.length,
+  };
+}
+
+export interface AssetTransferProcessResult {
+  hasAssetData: boolean;
+  hasAccountData: boolean;
+  output: string;
+  rowCount: number;
+  debugLines: string[];
+  missingAssets: string[];
+  missingCids: string[];
+  successfulPairs: AssetTransferPair[];
+  pendingExceptions: PendingTransferException[];
+}
+
+function getAssetTransferSkipReason(assetRow: Record<string, string>): "Draft" | "AMC" | null {
+  const status = (assetRow.status || "").trim();
+  const obligation = (assetRow.asset_obligation__c || assetRow.obligation || assetRow.asset_obligation || "").trim();
+  if (status.toLowerCase() === "draft") {
+    return "Draft";
+  }
+  if (
+    obligation.toUpperCase() === "AMC" ||
+    obligation.toLowerCase().includes("amc") ||
+    status.toUpperCase() === "AMC"
+  ) {
+    return "AMC";
+  }
+  return null;
+}
+
+function getAssetTransferPendingRemark(reason: "Draft" | "AMC"): string {
+  return reason === "Draft"
+    ? "Kindly coordinate with the SSG Team to complete the asset registration before proceeding with the asset transfer."
+    : "Kindly coordinate with the CBO Team to complete the asset transfer.";
+}
+
+export function processAssetTransfer(
+  assetPairs: readonly AssetTransferPair[],
+  assetSOQLResult: string,
+  accountSOQLResult: string
+): AssetTransferProcessResult {
+  const assetData = parseAssetResult(assetSOQLResult);
+  const accountData = parseAccountResult(accountSOQLResult);
+  const hasAssetData = Object.keys(assetData).length > 0;
+  const hasAccountData = Object.keys(accountData).length > 0;
+
+  if (!hasAssetData || !hasAccountData) {
+    return {
+      hasAssetData,
+      hasAccountData,
+      output: "",
+      rowCount: 0,
+      debugLines: [],
+      missingAssets: [],
+      missingCids: [],
+      successfulPairs: [],
+      pendingExceptions: [],
+    };
+  }
+
+  const assetByLower = new Map<string, Record<string, string>>();
+  const assetRowsById = new Map<string, Record<string, string>>();
+  for (const [componentId, row] of Object.entries(assetData)) {
+    const normalizedComponentId = componentId.trim().toLowerCase();
+    if (normalizedComponentId && !assetByLower.has(normalizedComponentId)) {
+      assetByLower.set(normalizedComponentId, row);
+    }
+    const rowId = (row.id || "").trim().toLowerCase();
+    if (rowId && !assetRowsById.has(rowId)) {
+      assetRowsById.set(rowId, row);
+    }
+  }
+
+  const accountByLower = new Map<string, string>();
+  for (const [cid, id] of Object.entries(accountData)) {
+    const normalizedCid = cid.trim().toLowerCase();
+    if (normalizedCid && !accountByLower.has(normalizedCid)) {
+      accountByLower.set(normalizedCid, id);
+    }
+  }
+
+  const rows: string[] = ['"_","Id","AccountId"'];
+  const debugLines: string[] = [];
+  const missingAssets: string[] = [];
+  const missingCids: string[] = [];
+  const successfulPairs: AssetTransferPair[] = [];
+  const pendingExceptions: PendingTransferException[] = [];
+
+  for (const pair of assetPairs) {
+    const assetRow =
+      assetData[pair.componentId] ?? assetByLower.get(pair.componentId.trim().toLowerCase());
+    if (!assetRow) {
+      missingAssets.push(pair.componentId);
+      debugLines.push(`❌ ${pair.componentId} → Asset not found in Component SOQL result`);
+      continue;
+    }
+
+    const skipReason = getAssetTransferSkipReason(assetRow);
+    if (skipReason) {
+      pendingExceptions.push({
+        componentId: pair.componentId,
+        newCid: pair.newCid,
+        status: skipReason,
+        remark: getAssetTransferPendingRemark(skipReason),
+      });
+      const idLabel = (assetRow.id || "").trim();
+      const reasonDetail =
+        skipReason === "Draft"
+          ? "Draft: Asset registration pending with SSG Team"
+          : "AMC: Asset transfer pending with CBO Team";
+      debugLines.push(`⚠️ ${pair.componentId}${idLabel ? ` (${idLabel})` : ""} → Skipped (${reasonDetail})`);
+      continue;
+    }
+
+    const accountId =
+      accountData[pair.newCid] ?? accountByLower.get(pair.newCid.trim().toLowerCase());
+    if (!accountId) {
+      missingCids.push(pair.newCid);
+      debugLines.push(`❌ ${pair.componentId} → CID ${pair.newCid} not found in Account SOQL result`);
+      continue;
+    }
+
+    const recordType = assetRow.record_type__c || assetRow.recordtype || "";
+    if (recordType.toLowerCase().includes("component")) {
+      const childAssetId = (assetRow.id || "").trim();
+      const parentAssetId = (assetRow["parent.id"] || assetRow.parentid || assetRow.parent_id || "").trim();
+      const parentRow = parentAssetId ? assetRowsById.get(parentAssetId.toLowerCase()) : undefined;
+      const parentSkipReason = parentRow ? getAssetTransferSkipReason(parentRow) : null;
+      let added = false;
+      const addedIds: string[] = [];
+
+      if (parentAssetId && !parentSkipReason) {
+        rows.push(`"[Asset]","${parentAssetId}","${accountId}"`);
+        addedIds.push(`${parentAssetId} (Parent.Id)`);
+        added = true;
+      }
+      if (childAssetId && childAssetId !== parentAssetId) {
+        rows.push(`"[Asset]","${childAssetId}","${accountId}"`);
+        addedIds.push(`${childAssetId} (Child.Id)`);
+        added = true;
+      }
+      if (!added) {
+        if (parentSkipReason) {
+          pendingExceptions.push({
+            componentId: pair.componentId,
+            newCid: pair.newCid,
+            status: parentSkipReason,
+            remark: getAssetTransferPendingRemark(parentSkipReason),
+          });
+          debugLines.push(`⚠️ ${pair.componentId} → Skipped (Parent.Id ${parentAssetId} is ${parentSkipReason})`);
+        } else {
+          debugLines.push(`❌ ${pair.componentId} → No valid asset ID found`);
+        }
+        continue;
+      }
+      successfulPairs.push(pair);
+      const parentNote = parentSkipReason ? ` (Parent.Id ${parentAssetId} skipped: ${parentSkipReason})` : "";
+      debugLines.push(`✅ ${pair.componentId} → ${addedIds.join(" & ")} | CID ${pair.newCid} → ${accountId}${parentNote}`);
+    } else {
+      const assetId = (assetRow.id || "").trim();
+      if (!assetId) {
+        debugLines.push(`❌ ${pair.componentId} → No valid asset ID found`);
+        continue;
+      }
+      rows.push(`"[Asset]","${assetId}","${accountId}"`);
+      successfulPairs.push(pair);
+      debugLines.push(`✅ ${pair.componentId} → ${assetId} (Asset.Id) | CID ${pair.newCid} → ${accountId}`);
+    }
+  }
+
+  return {
+    hasAssetData,
+    hasAccountData,
+    output: rows.length > 1 ? rows.join("\n") : "",
+    rowCount: rows.length - 1,
+    debugLines,
+    missingAssets,
+    missingCids,
+    successfulPairs,
+    pendingExceptions,
   };
 }
