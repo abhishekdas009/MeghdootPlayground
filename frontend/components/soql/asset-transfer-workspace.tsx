@@ -9,6 +9,7 @@ import { SOQLHighlighter } from "@/components/ui/soql-highlighter";
 import { cardItemVariants } from "@/components/soql/soql-motion";
 import { type PendingTransferException } from "@/lib/soql-generator-utils";
 import { type AssetTransferPair } from "@/lib/parsers";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -334,12 +335,15 @@ export function AssetTransferWorkspace({
                         type="button"
                         onClick={() => setTransferModeTab("email")}
                         className={cn(
-                          "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                          "relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                           transferModeTab === "email"
-                            ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-500/25"
-                            : "text-slate-600 dark:text-slate-400 hover:text-foreground hover:bg-white/60 dark:hover:bg-white/[0.06]"
+                            ? "z-10 text-white"
+                            : "z-0 text-slate-600 dark:text-slate-400 hover:text-foreground hover:bg-white/60 dark:hover:bg-white/[0.06]"
                         )}
                       >
+                        {transferModeTab === "email" && (
+                          <LiquidPill id="assetTransferOutput" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm shadow-blue-500/25" />
+                        )}
                         <Mail className="h-3.5 w-3.5" />
                         <span>Email</span>
                       </button>
@@ -347,12 +351,15 @@ export function AssetTransferWorkspace({
                         type="button"
                         onClick={() => setTransferModeTab("post")}
                         className={cn(
-                          "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                          "relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                           transferModeTab === "post"
-                            ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm shadow-emerald-500/25"
-                            : "text-slate-600 dark:text-slate-400 hover:text-foreground hover:bg-white/60 dark:hover:bg-white/[0.06]"
+                            ? "z-10 text-white"
+                            : "z-0 text-slate-600 dark:text-slate-400 hover:text-foreground hover:bg-white/60 dark:hover:bg-white/[0.06]"
                         )}
                       >
+                        {transferModeTab === "post" && (
+                          <LiquidPill id="assetTransferOutput" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 shadow-sm shadow-emerald-500/25" />
+                        )}
                         <MessageSquare className="h-3.5 w-3.5" />
                         <span>Post</span>
                       </button>
@@ -360,12 +367,15 @@ export function AssetTransferWorkspace({
                         type="button"
                         onClick={() => setTransferModeTab("debug")}
                         className={cn(
-                          "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                          "relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                           transferModeTab === "debug"
-                            ? "bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-sm shadow-amber-500/25"
-                            : "text-slate-600 dark:text-slate-400 hover:text-foreground hover:bg-white/60 dark:hover:bg-white/[0.06]"
+                            ? "z-10 text-white"
+                            : "z-0 text-slate-600 dark:text-slate-400 hover:text-foreground hover:bg-white/60 dark:hover:bg-white/[0.06]"
                         )}
                       >
+                        {transferModeTab === "debug" && (
+                          <LiquidPill id="assetTransferOutput" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 shadow-sm shadow-amber-500/25" />
+                        )}
                         <Terminal className="h-3.5 w-3.5" />
                         <span>Debug</span>
                       </button>
@@ -497,12 +507,15 @@ export function AssetTransferWorkspace({
                               setCustomTransferPost(null);
                             }}
                             className={cn(
-                              "px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer",
+                              "relative px-2 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer",
                               transferListStyle === styleKey
-                                ? "bg-blue-600 text-white shadow-xs"
-                                : "text-slate-600 dark:text-slate-400 hover:text-foreground"
+                                ? "z-10 text-white"
+                                : "z-0 text-slate-600 dark:text-slate-400 hover:text-foreground"
                             )}
                           >
+                            {transferListStyle === styleKey && (
+                              <LiquidPill id="assetTransferListStyle" className="absolute inset-0 -z-10 rounded bg-blue-600 shadow-xs" />
+                            )}
                             {label}
                           </button>
                         ))}

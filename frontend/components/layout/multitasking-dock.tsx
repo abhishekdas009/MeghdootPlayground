@@ -25,6 +25,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { useSwipeDrawer } from "@/components/vfx/use-swipe-drawer";
 import { motion, AnimatePresence } from "framer-motion";
 
 const WARRANTY_PRESETS = [
@@ -40,6 +42,30 @@ const FAULT_CODES = [
   { code: "E6", desc: "Communication fault IDU-to-ODU", fix: "Verify terminal S/N voltage (18-24V DC pulse)" },
   { code: "F3", desc: "Compressor discharge high temp", fix: "Check refrigerant leak, cap tube blockage" },
 ];
+
+/** The dock's glass. Its header is the handle: push it back into the right edge to close it. */
+function DockPanel({ className, children }: { className: string; children: React.ReactNode }) {
+  const setDockOpen = useUIStore((s) => s.setDockOpen);
+  const onClose = React.useCallback(() => setDockOpen(false), [setDockOpen]);
+  const { panelRef, panelProps, dragControls } = useSwipeDrawer<HTMLDivElement>({ side: "right", onClose });
+
+  return (
+    <div className="pointer-events-none fixed inset-y-0 right-0 z-50 flex max-w-full">
+      <motion.div
+        ref={panelRef}
+        {...panelProps}
+        dragListener={false}
+        onPointerDown={(e: React.PointerEvent<HTMLDivElement>) => {
+          const target = e.target as Element;
+          if (target.closest("[data-dock-handle]") && !target.closest("button")) dragControls.start(e);
+        }}
+        className={cn("pointer-events-auto max-w-full shadow-2xl", className)}
+      >
+        {children}
+      </motion.div>
+    </div>
+  );
+}
 
 export function MultiTaskingDock() {
   const { dockOpen, setDockOpen, dockTool, setDockTool, dockWidth, setDockWidth } = useUIStore();
@@ -115,21 +141,20 @@ export function MultiTaskingDock() {
   return (
     <AnimatePresence>
       {dockOpen && (
-        <div className="fixed inset-y-0 right-0 z-50 flex pointer-events-auto shadow-2xl">
-          <motion.div
-            initial={{ x: "100%", opacity: 0.5 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: "100%", opacity: 0 }}
-            transition={{ type: "spring", stiffness: 420, damping: 32, mass: 0.8 }}
-            className={cn(
-              "h-full bg-white/82 dark:bg-[#07090e]/82 border-l border-slate-200/80 dark:border-white/[0.12] flex flex-col backdrop-blur-3xl transition-all duration-200 shadow-[inset_1px_0_0_rgba(255,255,255,0.6)] dark:shadow-[inset_1px_0_0_rgba(255,255,255,0.1)]",
-              dockWidth === "compact" && "w-[390px]",
-              dockWidth === "wide" && "w-[560px]",
-              dockWidth === "split" && "w-[50vw] min-w-[420px]"
-            )}
-          >
+        <DockPanel
+          key="dock"
+          className={cn(
+            "h-full bg-white/[0.88] dark:bg-[#07090e]/[0.88] border-l border-slate-200/80 dark:border-white/[0.12] flex flex-col backdrop-blur-xl transition-[width] duration-300",
+            dockWidth === "compact" && "w-[390px]",
+            dockWidth === "wide" && "w-[560px]",
+            dockWidth === "split" && "w-[50vw] min-w-[min(420px,100%)]"
+          )}
+        >
             {/* ── Dock Header ──────────────────────────────────────────────────────── */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.03] backdrop-blur-xl">
+            <div
+              data-dock-handle=""
+              className="flex touch-pan-y cursor-grab select-none items-center justify-between px-4 py-3 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.03] active:cursor-grabbing"
+            >
               <div className="flex items-center gap-2">
                 <div className="h-7 w-7 rounded-lg bg-blue-600/15 text-blue-600 dark:text-sky-300 border border-blue-500/20 flex items-center justify-center font-bold">
                   <Layers className="h-4 w-4" />
@@ -193,9 +218,8 @@ export function MultiTaskingDock() {
                     )}
                   >
                     {isActive && (
-                      <motion.div
-                        layoutId="dockActiveTabIndicator"
-                        transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                      <LiquidPill
+                        id="dockActiveTabIndicator"
                         className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 shadow-sm border border-sky-300/40"
                       />
                     )}
@@ -207,7 +231,7 @@ export function MultiTaskingDock() {
             </div>
 
           {/* ── Tool Body Content ─────────────────────────────────────────────────── */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-4">
             {/* TOOL 1: SOQL Runner */}
             {dockTool === "soql-runner" && (
               <div className="space-y-3">
@@ -395,8 +419,7 @@ export function MultiTaskingDock() {
               </div>
             )}
           </div>
-        </motion.div>
-      </div>
+        </DockPanel>
       )}
     </AnimatePresence>
   );

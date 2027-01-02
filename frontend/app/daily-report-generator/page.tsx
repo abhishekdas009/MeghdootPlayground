@@ -4,7 +4,8 @@ import * as React from "react";
 import { motion } from "framer-motion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { GlassHero, GlassSpotlightCard } from "@/components/ui/glass-primitives";
-import { PANEL_SWAP_MOTION } from "@/lib/motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { MODAL_MOTION, PANEL_SWAP_MOTION } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -641,9 +642,8 @@ export default function DailyReportGeneratorPage() {
             )}
           >
             {activeTab === "category-breakdown" && (
-              <motion.div
-                layoutId="activeDailyReportTabBadge"
-                transition={{ type: "spring", stiffness: 450, damping: 32 }}
+              <LiquidPill
+                id="activeDailyReportTabBadge"
                 className="absolute inset-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 rounded-xl shadow-md z-[-1] border border-sky-300/40"
                 style={{
                   boxShadow: "0 4px 16px rgba(2, 132, 199, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35)"
@@ -672,9 +672,8 @@ export default function DailyReportGeneratorPage() {
             )}
           >
             {activeTab === "status-merger" && (
-              <motion.div
-                layoutId="activeDailyReportTabBadge"
-                transition={{ type: "spring", stiffness: 450, damping: 32 }}
+              <LiquidPill
+                id="activeDailyReportTabBadge"
                 className="absolute inset-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 rounded-xl shadow-md z-[-1] border border-sky-300/40"
                 style={{
                   boxShadow: "0 4px 16px rgba(2, 132, 199, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35)"
@@ -695,9 +694,8 @@ export default function DailyReportGeneratorPage() {
             )}
           >
             {activeTab === "training-mom" && (
-              <motion.div
-                layoutId="activeDailyReportTabBadge"
-                transition={{ type: "spring", stiffness: 450, damping: 32 }}
+              <LiquidPill
+                id="activeDailyReportTabBadge"
                 className="absolute inset-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 rounded-xl shadow-md z-[-1] border border-sky-300/40"
                 style={{
                   boxShadow: "0 4px 16px rgba(2, 132, 199, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35)"
@@ -1017,12 +1015,15 @@ export default function DailyReportGeneratorPage() {
                     type="button"
                     onClick={() => setOutputPreviewMode("email")}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                      "relative flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                       outputPreviewMode === "email"
-                        ? "bg-blue-600 text-white shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "z-10 text-white"
+                        : "z-0 text-muted-foreground hover:text-foreground"
                     )}
                   >
+                    {outputPreviewMode === "email" && (
+                      <LiquidPill id="dailyOutputPreview" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+                    )}
                     <Mail className="h-3.5 w-3.5" />
                     <span>Email Draft</span>
                   </button>
@@ -1030,12 +1031,15 @@ export default function DailyReportGeneratorPage() {
                     type="button"
                     onClick={() => setOutputPreviewMode("summary-table")}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                      "relative flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                       outputPreviewMode === "summary-table"
-                        ? "bg-blue-600 text-white shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "z-10 text-white"
+                        : "z-0 text-muted-foreground hover:text-foreground"
                     )}
                   >
+                    {outputPreviewMode === "summary-table" && (
+                      <LiquidPill id="dailyOutputPreview" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+                    )}
                     <Table2 className="h-3.5 w-3.5" />
                     <span>Summary Table</span>
                   </button>
@@ -1043,12 +1047,15 @@ export default function DailyReportGeneratorPage() {
                     type="button"
                     onClick={() => setOutputPreviewMode("merged-sheet")}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                      "relative flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                       outputPreviewMode === "merged-sheet"
-                        ? "bg-blue-600 text-white shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "z-10 text-white"
+                        : "z-0 text-muted-foreground hover:text-foreground"
                     )}
                   >
+                    {outputPreviewMode === "merged-sheet" && (
+                      <LiquidPill id="dailyOutputPreview" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+                    )}
                     <FileSpreadsheet className="h-3.5 w-3.5" />
                     <span>Merged Sheet</span>
                     {mergedData && mergedData.length > 1 && (
@@ -1258,11 +1265,8 @@ export default function DailyReportGeneratorPage() {
         <AnimatePresence>
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              transition={{ duration: 0.2 }}
-              className="relative w-full max-w-3xl bg-white/90 dark:bg-[#0b0d14]/88 backdrop-blur-3xl border border-slate-200/80 dark:border-white/[0.12] rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              {...MODAL_MOTION}
+              className="relative w-full max-w-3xl bg-white/90 dark:bg-[#0b0d14]/88 backdrop-blur-3xl border border-slate-200/80 dark:border-white/[0.12] rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
             >
               {/* Header */}
               <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-border/50 dark:border-white/[0.08] bg-white/40 dark:bg-white/[0.02]">

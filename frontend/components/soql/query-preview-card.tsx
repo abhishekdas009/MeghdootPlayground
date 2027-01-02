@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { MagneticButton } from "@/components/ui/magnetic-button";
 import { SOQLHighlighter } from "@/components/ui/soql-highlighter";
 import { cn } from "@/lib/utils";
+import { SheetTurn } from "@/components/vfx/sheet-turn";
 import { ChevronLeft, ChevronRight, Copy } from "lucide-react";
 
 export function QueryPreviewCard({
@@ -114,12 +115,12 @@ export function QueryPreviewCard({
       <CardContent className="p-6 pt-2 flex-1 flex flex-col min-h-0 relative z-10">
         {batches.length > 0 ? (
           <div className="rounded-2xl text-foreground flex flex-col min-h-0 flex-1 overflow-hidden relative bg-transparent border-transparent shadow-none transition-all duration-300 group/glass">
-            <div className="relative flex-1 min-h-0">
+            <SheetTurn index={batchIndex} className="relative flex-1 min-h-0">
               <SOQLHighlighter
                 query={currentBatch}
                 className="h-full overflow-auto whitespace-pre-wrap break-words p-0 font-mono text-xs leading-snug text-slate-700 selection:bg-indigo-500/20 selection:text-indigo-900 dark:text-sky-200/90 dark:selection:text-indigo-100 custom-scrollbar"
               />
-            </div>
+            </SheetTurn>
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center rounded-2xl bg-surface-recessed/50 dark:bg-white/[0.02] border border-dashed border-border/60 dark:border-white/[0.06]">

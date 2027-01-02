@@ -194,16 +194,21 @@ export default function HistoryPage() {
         </CardHeader>
 
         <CardContent className="p-0">
-          <div className="divide-y divide-border/40 dark:divide-white/[0.06]">
-            <AnimatePresence initial={false}>
+          <div className="relative divide-y divide-border/40 dark:divide-white/[0.06]">
+            <AnimatePresence initial={false} mode="popLayout">
               {filtered.map((item, i) => (
                 <motion.div
                   key={item.id}
                   layout
                   initial={{ opacity: 0, x: -10 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20, height: 0 }}
-                  transition={{ duration: 0.24, delay: Math.min(i * 0.03, 0.25), ease: EASE_120HZ }}
+                  exit={{ opacity: 0, x: 48, transition: { duration: 0.2, ease: EASE_120HZ } }}
+                  transition={{
+                    duration: 0.24,
+                    delay: Math.min(i * 0.03, 0.25),
+                    ease: EASE_120HZ,
+                    layout: { type: "spring", bounce: 0, duration: 0.38 },
+                  }}
                   className="flex flex-col gap-4 p-5 sm:px-6 transition-colors hover:bg-blue-500/[0.04] dark:hover:bg-white/[0.03] sm:flex-row sm:items-center group relative overflow-hidden"
                 >
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/15 to-transparent dark:via-white/[0.04] -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-in-out" />

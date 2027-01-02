@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { BACKDROP_MOTION, MODAL_MOTION } from "@/lib/motion";
 import {
   Palette,
   X,
@@ -21,6 +22,7 @@ import {
 import { useUIStore } from "@/store/ui-store";
 import { useRefreshRate } from "@/lib/refresh-rate";
 import { WALLPAPER_PRESETS, type WallpaperType } from "@/lib/wallpapers";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -78,27 +80,20 @@ export function WallpaperModal() {
     toast.success(`Switched to "${random.name}" wallpaper!`);
   };
 
-  if (!wallpaperModalOpen) return null;
-
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
+      {wallpaperModalOpen && <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
         {/* Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          {...BACKDROP_MOTION}
           onClick={() => setWallpaperModalOpen(false)}
-          className="fixed inset-0 bg-black/60 backdrop-blur-md transition-opacity"
+          className="fixed inset-0 bg-black/60 backdrop-blur-md"
         />
 
         {/* Modal Window */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 12 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl border border-slate-200/80 dark:border-white/15 bg-white/95 dark:bg-[#080d19]/95 backdrop-blur-3xl shadow-2xl overflow-hidden"
+          {...MODAL_MOTION}
+          className="relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-slate-200/80 dark:border-white/15 bg-white/95 dark:bg-[#080d19]/95 backdrop-blur-3xl shadow-2xl overflow-hidden"
           style={{
             boxShadow:
               "0 30px 80px -20px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08)",
@@ -309,13 +304,16 @@ export function WallpaperModal() {
                   type="button"
                   onClick={() => setWallpaperSpeed("adaptive")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all flex items-center gap-1",
+                    "relative px-2.5 py-1 rounded-md transition-colors flex items-center gap-1",
                     wallpaperSpeed === "adaptive"
-                      ? "bg-gradient-to-r from-emerald-500 to-cyan-500 text-white shadow-2xs font-extrabold"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      ? "z-10 text-white font-extrabold"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   )}
                   title={`Automatically synchronizes with your laptop/monitor refresh rate (${fps}Hz detected)`}
                 >
+                  {wallpaperSpeed === "adaptive" && (
+                    <LiquidPill id="wallpaperSpeed" className="absolute inset-0 -z-10 rounded-md bg-gradient-to-r from-emerald-500 to-cyan-500 shadow-2xs" />
+                  )}
                   <Sparkles className={cn("h-3 w-3", wallpaperSpeed === "adaptive" ? "text-emerald-200 fill-emerald-200" : "text-emerald-500")} />
                   Auto ({fps}Hz)
                 </button>
@@ -323,13 +321,16 @@ export function WallpaperModal() {
                   type="button"
                   onClick={() => setWallpaperSpeed("ultra")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all flex items-center gap-1",
+                    "relative px-2.5 py-1 rounded-md transition-colors flex items-center gap-1",
                     wallpaperSpeed === "ultra"
-                      ? "bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-2xs font-extrabold"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      ? "z-10 text-white font-extrabold"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   )}
                   title="High refresh rate 120 FPS buttery smooth motion"
                 >
+                  {wallpaperSpeed === "ultra" && (
+                    <LiquidPill id="wallpaperSpeed" className="absolute inset-0 -z-10 rounded-md bg-gradient-to-r from-amber-500 to-rose-500 shadow-2xs" />
+                  )}
                   <Zap className={cn("h-3 w-3", wallpaperSpeed === "ultra" ? "text-amber-200 fill-amber-200" : "text-amber-500")} />
                   Extra Smooth 120fps
                 </button>
@@ -337,36 +338,45 @@ export function WallpaperModal() {
                   type="button"
                   onClick={() => setWallpaperSpeed("normal")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all",
+                    "relative px-2.5 py-1 rounded-md transition-colors",
                     wallpaperSpeed === "normal"
-                      ? "bg-white dark:bg-[#0c121e] text-blue-600 dark:text-blue-400 shadow-2xs"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      ? "z-10 text-blue-600 dark:text-blue-400"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   )}
                 >
+                  {wallpaperSpeed === "normal" && (
+                    <LiquidPill id="wallpaperSpeed" className="absolute inset-0 -z-10 rounded-md bg-white dark:bg-[#0c121e] shadow-2xs" />
+                  )}
                   Smooth 60fps
                 </button>
                 <button
                   type="button"
                   onClick={() => setWallpaperSpeed("slow")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all",
+                    "relative px-2.5 py-1 rounded-md transition-colors",
                     wallpaperSpeed === "slow"
-                      ? "bg-white dark:bg-[#0c121e] text-blue-600 dark:text-blue-400 shadow-2xs"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      ? "z-10 text-blue-600 dark:text-blue-400"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   )}
                 >
+                  {wallpaperSpeed === "slow" && (
+                    <LiquidPill id="wallpaperSpeed" className="absolute inset-0 -z-10 rounded-md bg-white dark:bg-[#0c121e] shadow-2xs" />
+                  )}
                   Gentle
                 </button>
                 <button
                   type="button"
                   onClick={() => setWallpaperSpeed("paused")}
                   className={cn(
-                    "px-2.5 py-1 rounded-md transition-all flex items-center gap-1",
+                    "relative px-2.5 py-1 rounded-md transition-colors flex items-center gap-1",
                     wallpaperSpeed === "paused"
-                      ? "bg-white dark:bg-[#0c121e] text-rose-600 dark:text-rose-400 shadow-2xs"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      ? "z-10 text-rose-600 dark:text-rose-400"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   )}
                 >
+                  {wallpaperSpeed === "paused" && (
+                    <LiquidPill id="wallpaperSpeed" className="absolute inset-0 -z-10 rounded-md bg-white dark:bg-[#0c121e] shadow-2xs" />
+                  )}
                   <Pause className="h-3 w-3" /> Paused
                 </button>
               </div>
@@ -382,7 +392,7 @@ export function WallpaperModal() {
             </button>
           </div>
         </motion.div>
-      </div>
+      </div>}
     </AnimatePresence>
   );
 }

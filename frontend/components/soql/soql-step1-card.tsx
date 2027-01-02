@@ -9,6 +9,7 @@ import { processAlgo1TicketClassification } from "@/lib/cancellation-algo";
 import { parseCaseIds } from "@/lib/parsers";
 import { cleanTicket, type Template } from "@/lib/soql-generator-utils";
 import { cn } from "@/lib/utils";
+import { CloudLoader } from "@/components/vfx/cloud-loader";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -216,9 +217,7 @@ export function SOQLStep1Card({
               {isDragging && <div className="absolute inset-0 z-50 pointer-events-none" />}
               {uploadState === "reading" || uploadState === "scanning" || uploadState === "validating" ? (
                 <div className="flex flex-col items-center z-10 pointer-events-none">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/50 mb-3 animate-pulse">
-                    <RotateCcw className="h-5 w-5 text-blue-600 dark:text-blue-400 animate-spin" />
-                  </div>
+                  <CloudLoader className="mb-2" />
                   <p className="text-sm font-bold text-blue-600 dark:text-blue-400">
                     {uploadState === "reading"
                       ? "Reading file..."

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CheckCircle2, ShieldCheck, ShieldAlert, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LiquidBar } from "@/components/vfx/liquid-bar";
 
 interface WarrantyTimelineGaugeProps {
   installationDate?: string;
@@ -139,14 +140,13 @@ export function WarrantyTimelineGauge({
 
       {/* ── Slim Progress Bar ── */}
       <div className="relative h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-        <div
+        <LiquidBar
           className={cn(
-            "absolute inset-y-0 left-0 rounded-full transition-all duration-700 ease-out",
             isActive
               ? "bg-gradient-to-r from-teal-500 via-emerald-500 to-sky-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
               : "bg-gradient-to-r from-amber-500 to-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]"
           )}
-          style={{ width: `${progressPercent}%` }}
+          percent={progressPercent}
         />
       </div>
 

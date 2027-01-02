@@ -15,7 +15,7 @@
   --color-border: 226 232 240;           /* Slate 200 #e2e8f0 */
   --color-hover: 241 245 249;            /* Slate 100 #f1f5f9 */
   --color-foreground: 15 23 42;          /* Slate 900 Deep Ink #0f172a */
-  --color-muted-foreground: 100 116 139; /* Slate 500 #64748b */
+  --color-muted-foreground: 82 96 120; /* Between slate 500 and 600: stays readable on glass with sky behind it */
   --color-muted: 241 245 249;            /* Slate 100 #f1f5f9 */
   --color-success: 16 185 129;           /* Emerald 500 #10b981 */
   --color-warning: 245 158 11;           /* Amber 500 #f59e0b */
@@ -94,10 +94,19 @@
     color-scheme: dark;
   }
 
+  /* Only the root scrolls. `hidden` on the body would make it a second scroller, and scroll-driven
+     motion would then follow that one instead of the page */
+  body {
+    overflow-x: clip;
+  }
+
+  html {
+    overflow-x: hidden;
+  }
+
   html,
   body {
     max-width: 100%;
-    overflow-x: hidden;
     background-color: rgb(var(--color-background));
     color: rgb(var(--color-foreground));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -124,6 +133,23 @@
   textarea,
   select {
     -webkit-tap-highlight-color: transparent;
+  }
+
+  /* A tap acts at once instead of waiting for a possible double tap, and holding a control does not select its label */
+  button,
+  a,
+  summary,
+  [role="button"],
+  [role="tab"] {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"],
+  [role="tab"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
 
   img,
@@ -220,6 +246,38 @@
 }
 
 /* =========================================================================
+   THICK GLASS
+   What makes a pane look solid is its edge: light enters at the top left, leaves at the bottom right,
+   and the sky behind bends into the lower lip. Every glass surface uses this one edge.
+
+   The pane itself stays calm: about half of the sky comes through, enough to feel it, not enough to
+   read over it. Cards, banners and surfaces share this one tint, so change it here.
+   ========================================================================= */
+
+:root {
+  --glass-edge:
+    inset 1px 1px 1px -0.5px rgba(255, 255, 255, 0.7),
+    inset -1px -1px 1px -0.5px rgba(255, 255, 255, 0.36),
+    inset 0 -16px 26px -20px rgba(1, 118, 211, 0.14);
+  /* The reflection of a window lying across the pane */
+  --glass-sheen: linear-gradient(112deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 20%, transparent 36%);
+  --glass-tint: rgba(255, 255, 255, 0.56);
+  --glass-tint-hover: rgba(255, 255, 255, 0.64);
+  --glass-blur: blur(16px) saturate(130%);
+}
+
+.dark {
+  --glass-edge:
+    inset 1px 1px 1px -0.5px rgba(255, 255, 255, 0.17),
+    inset -1px -1px 1px -0.5px rgba(186, 230, 253, 0.1),
+    inset 0 -18px 30px -22px rgba(56, 189, 248, 0.12);
+  --glass-sheen: linear-gradient(112deg, rgba(224, 242, 254, 0.045) 0%, rgba(224, 242, 254, 0.014) 20%, transparent 36%);
+  --glass-tint: rgba(12, 18, 32, 0.56);
+  --glass-tint-hover: rgba(15, 22, 38, 0.62);
+  --glass-blur: blur(18px) saturate(130%);
+}
+
+/* =========================================================================
    PAGE HERO COMPONENT
    ========================================================================= */
 
@@ -227,14 +285,14 @@
   position: relative;
   border-radius: 24px;
   border: 1px solid rgba(15, 23, 42, 0.08);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.18) 100%);
+  background: var(--glass-sheen), var(--glass-tint);
   box-shadow:
+    var(--glass-edge),
     0 1px 3px 0 rgba(15, 23, 42, 0.03),
-    0 10px 30px -4px rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    0 14px 36px -8px rgba(15, 23, 42, 0.1);
   color: rgb(var(--color-foreground));
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   padding: var(--space-card-lg) !important;
   gap: clamp(1rem, 2vw, 1.5rem) !important;
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
@@ -245,13 +303,12 @@
 .dark .page-hero {
   border: 1px solid rgba(255, 255, 255, 0.08);
   background:
-    radial-gradient(circle at 90% 10%, rgba(56, 189, 248, 0.08), transparent 22rem),
-    linear-gradient(145deg, rgba(16, 18, 24, 0.72) 0%, rgba(9, 10, 14, 0.56) 100%);
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
+    var(--glass-sheen),
+    radial-gradient(circle at 90% 10%, rgba(56, 189, 248, 0.045), transparent 22rem),
+    var(--glass-tint);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 24px 60px -15px rgba(0, 0, 0, 0.9);
+    var(--glass-edge),
+    0 20px 50px -16px rgba(0, 0, 0, 0.6);
 }
 
 .page-hero h1 {
@@ -272,20 +329,24 @@
   inset: 0;
   border-radius: inherit;
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.4s ease;
+  --shine-x: inherit;
+  --shine-y: inherit;
   background: radial-gradient(circle at var(--shine-x) var(--shine-y), rgba(255, 255, 255, 0.12) 0%, transparent 58%);
   pointer-events: none;
   z-index: 10;
 }
 
+/* Set while the banner's spring is moving it, see components/vfx/use-hero-tilt */
 .page-hero.tilt-active {
   will-change: transform;
   transition: box-shadow 0.25s ease;
 }
 
-.page-hero.tilt-active::after {
+.page-hero[data-lean]::after {
   opacity: 1;
-  transition: opacity 0.1s ease-out;
+  will-change: opacity;
+  transition: opacity 0.18s ease-out;
 }
 
 /* =========================================================================
@@ -296,6 +357,11 @@
   width: 100%;
   max-width: 90rem;
   padding: var(--space-page-y) var(--space-page-x) !important;
+}
+
+/* The manual reader goes full screen in place (moving it would reload the PDF), so lift the page over the top bar */
+.app-shell main:has(.page-fullscreen) {
+  z-index: 60;
 }
 
 .responsive-grid {
@@ -335,16 +401,15 @@
   isolation: isolate;
   contain: layout style;
   border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.65) !important;
-  background-color: rgba(255, 255, 255, 0.28) !important;
-  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.12) 100%) !important;
-  backdrop-filter: blur(14px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.5) !important;
+  background-color: var(--glass-tint) !important;
+  background-image: var(--glass-sheen) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
   box-shadow:
-    0 1px 3px 0 rgba(15, 23, 42, 0.02),
-    0 8px 26px -4px rgba(15, 23, 42, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.90),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.35) !important;
+    var(--glass-edge),
+    0 1px 3px 0 rgba(15, 23, 42, 0.03),
+    0 12px 32px -8px rgba(15, 23, 42, 0.1) !important;
   transform: translateZ(0);
   backface-visibility: hidden;
   transition:
@@ -354,58 +419,50 @@
     box-shadow 0.16s ease !important;
 }
 
-.app-card:hover,
-.glass-panel:hover,
-.workspace-page .app-card:hover {
-  border-color: rgba(1, 118, 211, 0.34) !important;
-  background-color: rgba(255, 255, 255, 0.42) !important;
-  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.18) 100%) !important;
-  box-shadow:
-    0 6px 18px 0 rgba(15, 23, 42, 0.04),
-    0 18px 40px -6px rgba(1, 118, 211, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.55) !important;
+/* Touch screens keep :hover on whatever was tapped last, so it is for pointers that can really hover */
+@media (hover: hover) and (pointer: fine) {
+  .app-card:hover,
+  .glass-panel:hover,
+  .workspace-page .app-card:hover {
+    border-color: rgba(1, 118, 211, 0.26) !important;
+    background-color: var(--glass-tint-hover) !important;
+    box-shadow:
+      var(--glass-edge),
+      0 6px 18px 0 rgba(15, 23, 42, 0.05),
+      0 20px 44px -10px rgba(1, 118, 211, 0.14) !important;
+  }
 }
 
 /* ── Dark Mode: Translucent Obsidian Glass Cards ── */
 .dark .app-card,
 .dark .glass-panel,
 .dark .workspace-page .app-card {
-  border: 1px solid rgba(255, 255, 255, 0.11) !important;
-  background-color: rgba(10, 12, 18, 0.52) !important;
-  background-image: linear-gradient(145deg, rgba(18, 22, 32, 0.58) 0%, rgba(9, 11, 16, 0.42) 100%) !important;
-  backdrop-filter: blur(16px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 14px 36px -8px rgba(0, 0, 0, 0.55) !important;
+    var(--glass-edge),
+    0 14px 36px -10px rgba(0, 0, 0, 0.45) !important;
 }
 
-.dark .app-card:hover,
-.dark .glass-panel:hover,
-.dark .workspace-page .app-card:hover {
-  border-color: rgba(56, 189, 248, 0.24) !important;
-  background-color: rgba(14, 17, 25, 0.60) !important;
-  background-image: linear-gradient(145deg, rgba(22, 27, 40, 0.64) 0%, rgba(12, 14, 21, 0.48) 100%) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 20px 48px -10px rgba(0, 0, 0, 0.68),
-    0 0 24px rgba(56, 189, 248, 0.12) !important;
+@media (hover: hover) and (pointer: fine) {
+  .dark .app-card:hover,
+  .dark .glass-panel:hover,
+  .dark .workspace-page .app-card:hover {
+    border-color: rgba(125, 211, 252, 0.2) !important;
+    box-shadow:
+      var(--glass-edge),
+      0 20px 48px -12px rgba(0, 0, 0, 0.56) !important;
+  }
 }
 
 /* Elevated Hero Cards / KPI Panels */
 .glass-panel--elevated {
   border-radius: 22px;
-  background-color: rgba(255, 255, 255, 0.28) !important;
-  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.40) 0%, rgba(255, 255, 255, 0.10) 100%) !important;
 }
 
 .dark .glass-panel--elevated {
-  background-color: rgba(13, 15, 21, 0.50) !important;
-  background-image: linear-gradient(145deg, rgba(19, 21, 28, 0.58) 0%, rgba(11, 12, 16, 0.46) 100%) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 20px 48px -10px rgba(0, 0, 0, 0.60) !important;
+    var(--glass-edge),
+    0 20px 48px -12px rgba(0, 0, 0, 0.52) !important;
 }
 
 /* Clean text rendering */
@@ -414,13 +471,22 @@
   text-shadow: none !important;
 }
 
+/* Same readable grey for text set with the Tailwind shade; hover colours still win */
+:where(html:not(.dark) :is(.app-card, .glass-surface, .page-hero)) .text-slate-500 {
+  color: rgb(var(--color-muted-foreground));
+}
+
 /* Primary Action Glow Buttons */
 button.bg-primary,
 [data-slot="primary-action"] {
   background-image: linear-gradient(135deg, #38bdf8 0%, #0284c7 50%, #0176d3 100%) !important;
   color: #ffffff !important;
   box-shadow: 0 4px 16px 0 rgba(1, 118, 211, 0.35);
-  transition: all 0.2s ease;
+  transition:
+    transform 0.2s var(--ease-120hz),
+    scale 0.2s var(--ease-120hz),
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
 }
 
 button.bg-primary:hover,
@@ -880,9 +946,9 @@ html.theme-transition *::after {
   backdrop-filter: blur(14px) saturate(135%);
   -webkit-backdrop-filter: blur(14px) saturate(135%);
   box-shadow:
+    var(--glass-edge),
     0 1px 3px 0 rgba(15, 23, 42, 0.03),
-    0 12px 40px -4px rgba(14, 165, 233, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 12px 40px -4px rgba(14, 165, 233, 0.10);
 }
 
 .dark .glass-search-bar {
@@ -891,7 +957,7 @@ html.theme-transition *::after {
   backdrop-filter: blur(16px) saturate(140%) !important;
   -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    var(--glass-edge),
     0 24px 60px -12px rgba(0, 0, 0, 0.75),
     0 0 35px rgba(14, 165, 233, 0.14) !important;
 }
@@ -902,7 +968,9 @@ html.theme-transition *::after {
   background: rgba(255, 255, 255, 0.75);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  box-shadow:
+    var(--glass-edge),
+    0 4px 16px rgba(15, 23, 42, 0.06);
 }
 
 .dark .glass-mode-toggle {
@@ -911,7 +979,7 @@ html.theme-transition *::after {
   backdrop-filter: blur(14px) saturate(135%) !important;
   -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    var(--glass-edge),
     0 12px 30px rgba(0, 0, 0, 0.6) !important;
 }
 
@@ -952,28 +1020,26 @@ html.theme-transition *::after {
   position: relative;
   isolation: isolate;
   contain: layout style;
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(248, 250, 252, 0.30) 100%);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: var(--glass-sheen), var(--glass-tint);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 12px 34px -8px rgba(15, 23, 42, 0.06);
+    var(--glass-edge),
+    0 12px 34px -8px rgba(15, 23, 42, 0.1);
 }
 
 .dark .glass-surface {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: linear-gradient(145deg, rgba(16, 20, 30, 0.62) 0%, rgba(8, 10, 16, 0.48) 100%);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: var(--glass-sheen), var(--glass-tint);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 20px 50px -12px rgba(0, 0, 0, 0.65);
+    var(--glass-edge),
+    0 18px 46px -14px rgba(0, 0, 0, 0.5);
 }
 
 .glass-inset-well {
   border: 1px solid rgba(15, 23, 42, 0.08);
-  background: rgba(248, 250, 252, 0.55);
+  background: rgba(248, 250, 252, 0.34);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: inset 0 2px 5px rgba(15, 23, 42, 0.04);
@@ -981,7 +1047,7 @@ html.theme-transition *::after {
 
 .dark .glass-inset-well {
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(5, 7, 12, 0.52);
+  background: rgba(5, 9, 18, 0.34);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
@@ -1135,8 +1201,745 @@ html.theme-transition *::after {
 }
 
 /* =========================================================================
-   VISUAL ERGONOMICS & DENSITY CONTROLS
+   LIGHT, WATER & GLASS: SHARED VFX PRIMITIVES
+   Driven by components/vfx. Every effect has a still equivalent below.
    ========================================================================= */
+
+:root {
+  /* A real damped spring (ratio 0.84), sampled: lands 1% past the mark and settles */
+  --ease-spring: linear(
+    0, 0.028, 0.097, 0.1892, 0.2917, 0.3956, 0.495, 0.5862, 0.6674, 0.7377, 0.7973, 0.8468,
+    0.8871, 0.9193, 0.9445, 0.9639, 0.9784, 0.989, 0.9965, 1.0016, 1.0048, 1.0067, 1.0075, 1.0077,
+    1.0074, 1.0068, 1.0061, 1.0053, 1.0045, 1.0038, 1
+  );
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+@property --light {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --light-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: -400px;
+}
+@property --light-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: -400px;
+}
+
+/* Registered as non-inheriting, so moving the shine restyles the banner alone and not everything in it */
+@property --shine-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+@property --shine-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+/* ── One sheet of glass is enough ──
+   A glass card only lets what is inside it be blurred again, so glass directly on glass costs a GPU
+   pass per frame and shows nothing. Anything that floats over other content keeps its blur. */
+:is(.app-card, .glass-surface, .page-hero)
+  :is(
+    [class*="backdrop-blur"],
+    .app-card,
+    .glass-panel,
+    .glass-surface,
+    .glass-inset-well,
+    .glass-mode-toggle,
+    .glass-search-bar
+  ):not(.absolute, .fixed, .sticky, .absolute *, .fixed *, .sticky *, [role="dialog"], [role="menu"], [role="listbox"]),
+:is(.app-card, .glass-surface) pre + button[class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ── Cards surface from the clouds as the page scrolls ──
+   Driven by the scroll position itself, so it is exactly as fast as the finger, runs backwards too,
+   and needs no script. Zero specificity: any other animation on a card wins. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    :where(html:not([data-motion="reduced"]) main)
+      :where(.app-card, .glass-surface):where(
+        :not(.app-card *, .glass-surface *, .page-hero *, .fixed *, .absolute, .fixed, .sticky)
+      ):where(:not(.overflow-hidden *, .overflow-x-hidden *, .overflow-auto *, .overflow-y-auto *, .overflow-x-auto *)) {
+      animation: surface linear both;
+      animation-timeline: view();
+      /* Done after 120px, or once the whole card is in view: a small one at the very end of a page too */
+      animation-range: entry 0px entry min(120px, 100%);
+    }
+  }
+}
+
+@keyframes surface {
+  from {
+    opacity: 0.3;
+    translate: 0 32px;
+    scale: 0.97;
+  }
+}
+
+/* ── A stream of light under the top bar while a page is on its way ── */
+.route-stream {
+  position: fixed;
+  top: calc(var(--app-header-height) - 2px);
+  inset-inline: 0;
+  z-index: 55;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.route-stream[data-waiting] {
+  opacity: 1;
+}
+
+.route-stream[data-waiting]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, #0ea5e9 45%, #7dd3fc 82%, #ffffff);
+  animation: route-stream 1.25s var(--ease-in-out-strong) infinite;
+}
+
+@keyframes route-stream {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(264%);
+  }
+}
+
+/* ── The sidebar's selection is a drop of water: its front runs ahead and its tail catches up ── */
+.nav-drop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border: 1px solid rgba(1, 118, 211, 0.2);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(1, 118, 211, 0.12) 0%, rgba(1, 118, 211, 0.05) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 4px 12px -2px rgba(1, 118, 211, 0.18);
+  pointer-events: none;
+}
+
+.dark .nav-drop {
+  border-color: rgba(56, 189, 248, 0.25);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.16) 0%, rgba(56, 189, 248, 0.05) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 16px -2px rgba(56, 189, 248, 0.25);
+}
+
+/* Once the drop is there, it carries the look of the selected item */
+nav[data-drop] .sidebar-nav-link--active {
+  border-color: transparent !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+/* ── Selected tabs are drops too (components/vfx/liquid-pill): the light collects under their upper skin ── */
+.liquid-pill::after {
+  content: "";
+  position: absolute;
+  inset: 1px 5% auto;
+  height: 46%;
+  border-radius: inherit;
+  background: linear-gradient(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0));
+}
+
+.dark .liquid-pill::after {
+  background: linear-gradient(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0));
+}
+
+/* Tailwind builds box-shadow out of three variables. This one is free unless a ring has an offset, so
+   windows, menus and buttons get the glass edge and keep the shadow they have. */
+.pop-surface,
+.modal-rise,
+[data-rise] {
+  --tw-ring-offset-shadow: var(--glass-edge);
+}
+
+.liquid-button {
+  --tw-ring-offset-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.5), inset 0 -9px 12px -9px rgba(255, 255, 255, 0.34);
+}
+
+.dark .liquid-button {
+  --tw-ring-offset-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.3), inset 0 -9px 12px -9px rgba(186, 230, 253, 0.26);
+}
+
+/* ── The page icon is a drop that lands, finds its shape, and gives a little when you come near ── */
+.liquid-blob {
+  border-radius: 42% 58% 54% 46% / 50% 44% 56% 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"]) .liquid-blob {
+    animation: blob-land 1.1s var(--ease-spring);
+    transition: border-radius 700ms var(--ease-spring);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    html:not([data-motion="reduced"]) .page-hero:hover .liquid-blob {
+      border-radius: 58% 42% 44% 56% / 44% 57% 43% 56%;
+    }
+  }
+}
+
+@keyframes blob-land {
+  from {
+    border-radius: 50%;
+  }
+  40% {
+    border-radius: 62% 38% 36% 64% / 40% 62% 38% 60%;
+  }
+}
+
+/* ── Scrolling to the end of a dialog or drawer stops there, instead of moving the page behind it ── */
+.fixed :is(.overflow-y-auto, .overflow-auto),
+.fixed:is(.overflow-y-auto, .overflow-auto) {
+  overscroll-behavior: contain;
+}
+
+/* ── iPhones zoom into any field with type below 16px, and do not zoom back out ── */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+  select,
+  textarea:not(.inputarea) {
+    font-size: 16px !important;
+  }
+}
+
+/* ── The pointer is a lamp: glass rims catch it, neighbours included ── */
+.app-card::before,
+.page-hero::before,
+.glass-surface::before {
+  --light: inherit;
+  --light-x: inherit;
+  --light-y: inherit;
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: radial-gradient(
+    230px circle at var(--light-x) var(--light-y),
+    rgba(1, 118, 211, 0.6) 0%,
+    rgba(14, 165, 233, 0.26) 42%,
+    transparent 72%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: var(--light);
+  pointer-events: none;
+}
+
+.dark .app-card::before,
+.dark .page-hero::before,
+.dark .glass-surface::before {
+  background: radial-gradient(
+    250px circle at var(--light-x) var(--light-y),
+    rgba(224, 242, 254, 0.56) 0%,
+    rgba(125, 211, 252, 0.24) 40%,
+    transparent 72%
+  );
+}
+
+/* A lit rim gets its own layer, so moving the light never repaints the card beneath it */
+[data-lit]::before {
+  will-change: opacity;
+}
+
+/* ── Odometer digits (components/vfx/rolling-number) ── */
+.rolling-number {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.rolling-number__face {
+  user-select: none;
+}
+
+.rolling-number__digit {
+  position: relative;
+  display: inline-block;
+}
+
+/* An invisible digit gives the wheel its width and its baseline */
+.rolling-number__digit::before {
+  content: "0";
+  visibility: hidden;
+}
+
+.rolling-number__window {
+  position: absolute;
+  inset-inline: -0.04em;
+  top: 50%;
+  height: 1.2em;
+  margin-top: -0.6em;
+  overflow: hidden;
+  text-align: center;
+  -webkit-mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
+}
+
+.rolling-number__strip {
+  display: block;
+  line-height: 1.2;
+}
+
+/* Two turns of the wheel, so 9 can roll forward into 0 */
+.rolling-number__strip::before {
+  content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9\A 0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
+  white-space: pre;
+}
+
+/* ── Pressing glass: it gives under the finger and springs back ──
+   `scale` is its own property, so it stacks with any transform already there. */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    scale: 0.975;
+  }
+}
+
+/* ── Popovers grow out of whatever opened them, and leave faster than they came ── */
+.pop-surface {
+  transform-origin: var(--pop-origin, center);
+}
+
+.pop-surface:is([data-state="open"], [data-state="delayed-open"], [data-state="instant-open"]) {
+  animation: pop-in 260ms var(--ease-spring);
+}
+
+.pop-surface[data-state="closed"] {
+  animation: pop-out 120ms var(--ease-120hz) forwards;
+}
+
+/* A drop that hangs from its button, runs down and settles: it starts flat, so it unfolds more than it grows */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92, 0.72);
+  }
+  45% {
+    opacity: 1;
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97, 0.9);
+  }
+}
+
+/* ── A tick is drawn, not stamped. Applies to every check icon as it appears ── */
+.lucide-check path {
+  stroke-dasharray: 23;
+  animation: draw-check 340ms var(--ease-in-out-strong);
+}
+
+@keyframes draw-check {
+  from {
+    stroke-dashoffset: -23;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+button .lucide-star[class*="fill-amber-400"] {
+  animation: star-pop 420ms var(--ease-spring);
+}
+
+@keyframes star-pop {
+  from {
+    scale: 0.7;
+    rotate: -24deg;
+  }
+}
+
+.lucide-circle-check path:last-child {
+  stroke-dasharray: 9;
+  animation: draw-circle-check 300ms 60ms var(--ease-in-out-strong) backwards;
+}
+
+@keyframes draw-circle-check {
+  from {
+    stroke-dashoffset: 9;
+  }
+}
+
+/* ── Rain cloud for waiting states ── */
+.cloud-loader__cloud {
+  fill: rgb(var(--color-card) / 0.85);
+  animation: cloud-drift 2.8s ease-in-out infinite alternate;
+}
+
+@keyframes cloud-drift {
+  from {
+    transform: translateX(-1.5px);
+  }
+  to {
+    transform: translateX(1.5px);
+  }
+}
+
+.cloud-loader__rain path {
+  animation: cloud-rain 1.15s cubic-bezier(0.45, 0.05, 0.75, 0.6) infinite backwards;
+}
+
+.cloud-loader__rain path:nth-child(2) {
+  animation-delay: 0.42s;
+}
+
+.cloud-loader__rain path:nth-child(3) {
+  animation-delay: 0.19s;
+}
+
+@keyframes cloud-rain {
+  0% {
+    opacity: 0;
+    transform: translateY(-9px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ── A verdict lands like a rubber stamp: fast, square to the page, with a little give ── */
+.stamp-in {
+  animation: stamp-in 420ms 240ms cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+
+@keyframes stamp-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.9) rotate(-9deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.94) rotate(1deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ── Light passes over freshly written output, once ── */
+.ink-sweep {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ink-sweep::before {
+  content: "";
+  position: absolute;
+  inset-block: -20%;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(100deg, transparent, rgb(125 211 252 / 0.32), transparent);
+  transform: translateX(-110%);
+  animation: ink-sweep 760ms var(--ease-in-out-strong);
+}
+
+@keyframes ink-sweep {
+  to {
+    transform: translateX(240%);
+  }
+}
+
+/* ── Turning to the next or previous batch slides in from that side ── */
+.sheet-turn {
+  animation: sheet-turn 260ms var(--ease-120hz);
+}
+
+@keyframes sheet-turn {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--turn, 1) * 22px));
+  }
+}
+
+/* ── Two rings leave a perfect result, like a drop meeting still water ── */
+.bloom {
+  position: relative;
+  display: inline-flex;
+}
+
+.bloom::before,
+.bloom::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid #38bdf8;
+  border-radius: 999px;
+  opacity: 0;
+  animation: bloom 1.1s var(--ease-120hz);
+}
+
+.bloom::after {
+  animation-delay: 0.16s;
+}
+
+@keyframes bloom {
+  from {
+    opacity: 0.9;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+
+/* ── Liquid progress: a bright meniscus rides the front edge ── */
+.liquid-bar {
+  position: relative;
+}
+
+.liquid-bar::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: min(28px, 40%);
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55));
+}
+
+/* ── Pipe between workflow steps: fills once the step before it is done ── */
+.flow-pipe {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(var(--color-foreground) / 0.12);
+}
+
+.flow-pipe::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #10b981, #38bdf8);
+  transform: translateX(-101%);
+  transition: transform 620ms var(--ease-in-out-strong);
+}
+
+.flow-pipe[data-state="full"]::before {
+  transform: none;
+}
+
+.flow-pipe[data-state="next"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 10px;
+  border-radius: inherit;
+  background: #38bdf8;
+  transform: translateX(-12px);
+  animation: flow-drop 1.1s var(--ease-in-out-strong) 3;
+}
+
+@keyframes flow-drop {
+  to {
+    transform: translateX(32px);
+  }
+}
+
+.step-badge[data-done="true"] {
+  animation: step-done 460ms var(--ease-spring);
+}
+
+@keyframes step-done {
+  from {
+    scale: 0.8;
+  }
+}
+
+/* ── Dialogs that are mounted only while open: same arrival as MODAL_MOTION ── */
+.modal-rise {
+  animation: modal-rise 480ms var(--ease-spring);
+}
+
+@keyframes modal-rise {
+  from {
+    transform: perspective(1200px) translate3d(var(--rise-x, 0), var(--rise-y, 16px), -120px) rotateX(-4deg)
+      scale(0.97, 0.91);
+  }
+}
+
+html[data-motion="reduced"] [data-rise] {
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-rise] {
+    transform: none !important;
+  }
+}
+
+.live-beat {
+  animation: live-beat 1.1s var(--ease-120hz) forwards;
+}
+
+@keyframes live-beat {
+  from {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.sidebar-label-in {
+  animation: sidebar-label-in 200ms var(--ease-120hz);
+}
+
+@keyframes sidebar-label-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+/* `animate-in` and friends are used across the app, but the plugin that defines them was
+   never installed, so those panels simply popped. This covers the variants in use. */
+.animate-in {
+  animation: panel-in 240ms var(--ease-120hz);
+}
+
+.fade-in,
+.fade-in-0 {
+  --enter-opacity: 0;
+}
+
+.zoom-in-95 {
+  --enter-scale: 0.95;
+}
+
+.zoom-in-75 {
+  --enter-scale: 0.75;
+}
+
+.slide-in-from-top-2 {
+  --enter-y: -8px;
+}
+
+.slide-in-from-bottom-2 {
+  --enter-y: 8px;
+}
+
+.slide-in-from-bottom-4 {
+  --enter-y: 16px;
+}
+
+.slide-in-from-right {
+  --enter-x: 100%;
+  animation-duration: 380ms;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: var(--enter-opacity, 1);
+    transform: translate3d(var(--enter-x, 0), var(--enter-y, 0), 0) scale(var(--enter-scale, 1));
+  }
+}
+
+/* ── Toasts: below the command bar, same glass as everything else ── */
+[data-sonner-toaster][data-y-position="top"] {
+  top: calc(var(--app-header-height) + 0.75rem) !important;
+}
+
+[data-sonner-toast][data-styled="true"] {
+  border-radius: 16px !important;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow:
+    var(--glass-edge),
+    0 18px 44px -12px rgba(15, 23, 42, 0.28) !important;
+}
+
+.dark [data-sonner-toast][data-styled="true"] {
+  box-shadow:
+    var(--glass-edge),
+    0 22px 50px -12px rgba(0, 0, 0, 0.8) !important;
+}
+
+/* ── Opt-outs: less glass, or more contrast, when the person asked for it ── */
+@media (prefers-reduced-transparency: reduce) {
+  .app-card,
+  .glass-panel,
+  .page-hero,
+  .workspace-page .app-card {
+    background-color: #ffffff !important;
+    background-image: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .dark .app-card,
+  .dark .glass-panel,
+  .dark .page-hero,
+  .dark .workspace-page .app-card {
+    background-color: #0b0d14 !important;
+    background-image: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-card::before,
+  .page-hero::before,
+  .glass-surface::before {
+    display: none;
+  }
+}
+
+html[data-motion="reduced"] .app-card::before,
+html[data-motion="reduced"] .page-hero::before,
+html[data-motion="reduced"] .glass-surface::before {
+  display: none;
+}
+
+html[data-motion="reduced"] :is(button, [role="button"]):active {
+  scale: none;
+}
+
+/* =========================================================================
+   VISUAL ERGONOMICS & DENSITY CONTROLS   ========================================================================= */
 
 :root {
   --ergo-warm-opacity: 0;

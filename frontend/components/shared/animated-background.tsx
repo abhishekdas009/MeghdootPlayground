@@ -4,6 +4,8 @@ import * as React from "react";
 import { useUIStore } from "@/store/ui-store";
 import { useRefreshRate } from "@/lib/refresh-rate";
 import { getInsightWatermarkGradient, WALLPAPER_PRESETS } from "@/lib/wallpapers";
+import { LivingSky } from "@/components/vfx/living-sky";
+import { useCalmMotion } from "@/components/vfx/use-calm-motion";
 import { cn } from "@/lib/utils";
 
 interface AuroraRay {
@@ -134,6 +136,7 @@ export function AnimatedBackground() {
   const wallpaperOpacity = useUIStore((s) => s.wallpaperOpacity);
   const wallpaperSpeed = useUIStore((s) => s.wallpaperSpeed);
   const { isHighRefresh } = useRefreshRate();
+  const calmMotion = useCalmMotion();
 
   React.useEffect(() => {
     setMounted(true);
@@ -1440,6 +1443,11 @@ export function AnimatedBackground() {
             className="absolute inset-0 h-full w-full transition-all duration-700"
             style={{ background: staticGradient }}
           />
+
+          {/* Volumetric WebGL sky; the gradient above stays visible if WebGL2 is unavailable */}
+          {wallpaperId === "living-sky" && (
+            <LivingSky isDark={isDark} speed={wallpaperSpeed} calm={calmMotion} />
+          )}
 
           {/* Preset-specific architectural texture overlays */}
           {wallpaperId === "bluestar-frost" && (

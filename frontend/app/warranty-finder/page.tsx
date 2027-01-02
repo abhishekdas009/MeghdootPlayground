@@ -35,7 +35,8 @@ import {
   Keyboard,
 } from "lucide-react";
 import { GlassSpotlightCard } from "@/components/ui/glass-primitives";
-import { GLASS_TAB_SPRING, EASE_120HZ, PANEL_SWAP_MOTION } from "@/lib/motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { EASE_120HZ, PANEL_SWAP_MOTION } from "@/lib/motion";
 
 function getWarrantyCategoryTag(termName: string): { label: string; color: string } {
   const upper = (termName || "").toUpperCase();
@@ -415,7 +416,7 @@ export default function WarrantyFinderPage() {
     if (file) handleUpload(file);
   };
   return (
-    <div className="min-h-screen bg-transparent text-foreground font-sans selection:bg-primary/30 overflow-x-hidden relative">
+    <div className="min-h-screen bg-transparent text-foreground font-sans selection:bg-primary/30 overflow-x-clip relative">
       {" "}
       {/* Background Glows */}{" "}
       <div className="fixed top-0 left-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />{" "}
@@ -427,7 +428,7 @@ export default function WarrantyFinderPage() {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
+          transition={{ duration: 0.42, ease: EASE_120HZ }}
           className="text-center mb-12"
         >
           {" "}
@@ -444,7 +445,7 @@ export default function WarrantyFinderPage() {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.05, ease: "easeOut" }}
+          transition={{ duration: 0.42, delay: 0.05, ease: EASE_120HZ }}
           className="flex justify-center mb-8 relative z-50"
         >
           <div role="tablist" aria-label="Warranty search mode" className="glass-mode-toggle p-1.5 inline-flex relative">
@@ -469,9 +470,8 @@ export default function WarrantyFinderPage() {
               )}
             >
               {activeTab === 'model' && (
-                <motion.div
-                  layoutId="activeTabBadge"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                <LiquidPill
+                  id="activeTabBadge"
                   className="absolute inset-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 rounded-full shadow-md shadow-blue-500/40 z-[-1] border border-sky-300/40"
                 />
               )}
@@ -498,9 +498,8 @@ export default function WarrantyFinderPage() {
               )}
             >
               {activeTab === 'subfamily' && (
-                <motion.div
-                  layoutId="activeTabBadge"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                <LiquidPill
+                  id="activeTabBadge"
                   className="absolute inset-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 rounded-full shadow-md shadow-blue-500/40 z-[-1] border border-sky-300/40"
                 />
               )}
@@ -514,7 +513,7 @@ export default function WarrantyFinderPage() {
           ref={searchFormRef}
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1, ease: "easeOut" }}
+          transition={{ duration: 0.42, delay: 0.09, ease: EASE_120HZ }}
           onSubmit={activeTab === 'model' ? handleSearch : handleSubFamilySearch}
           className="mb-12 relative z-50"
         >
@@ -762,9 +761,8 @@ export default function WarrantyFinderPage() {
                     )}
                   >
                     {resultsView === 'compact' && (
-                      <motion.span
-                        layoutId="warrantyResultsViewPill"
-                        transition={GLASS_TAB_SPRING}
+                      <LiquidPill
+                        id="warrantyResultsViewPill"
                         className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-blue-600 to-sky-600 shadow-sm shadow-blue-500/25"
                       />
                     )}
@@ -782,9 +780,8 @@ export default function WarrantyFinderPage() {
                     )}
                   >
                     {resultsView === 'table' && (
-                      <motion.span
-                        layoutId="warrantyResultsViewPill"
-                        transition={GLASS_TAB_SPRING}
+                      <LiquidPill
+                        id="warrantyResultsViewPill"
                         className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-blue-600 to-sky-600 shadow-sm shadow-blue-500/25"
                       />
                     )}
@@ -848,7 +845,7 @@ export default function WarrantyFinderPage() {
 
                         {/* APPLICABLE Badge */}
                         <div className="shrink-0">
-                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-400 text-xs font-bold shadow-xs">
+                          <div className="stamp-in inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-400 text-xs font-bold shadow-xs">
                             <Check className="w-3.5 h-3.5 stroke-[3]" />
                             <span>APPLICABLE</span>
                           </div>
@@ -1026,9 +1023,9 @@ export default function WarrantyFinderPage() {
         </AnimatePresence>{" "}
         {/* Sync Data Section (Admin) */}{" "}
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2, ease: "easeOut" }}
+          transition={{ duration: 0.42, delay: 0.14, ease: EASE_120HZ }}
           className="max-w-5xl mx-auto mt-16 relative z-0"
         >
           {" "}

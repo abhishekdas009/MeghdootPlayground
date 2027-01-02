@@ -1,9 +1,11 @@
+import { EASE_120HZ } from "@/lib/motion";
+
 export const cardContainerVariants = {
   hidden: { opacity: 0 },
   visible: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.025,
+      staggerChildren: 0.045,
       delayChildren: 0,
     },
   },
@@ -12,7 +14,7 @@ export const cardContainerVariants = {
     y: -8,
     transition: {
       duration: 0.12,
-      ease: [0.32, 0, 0.67, 0] as const,
+      ease: EASE_120HZ,
     },
   },
 };
@@ -59,7 +61,7 @@ export const step1CardVariants = {
     scale: 0.99,
     transition: {
       duration: 0.12,
-      ease: [0.32, 0, 0.67, 0] as const,
+      ease: EASE_120HZ,
     },
   },
 };

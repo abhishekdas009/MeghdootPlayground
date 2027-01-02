@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { Check, ChevronRight } from "lucide-react";
+import { Check } from "lucide-react";
 
 export interface SOQLWorkflowStep {
   id: string;
@@ -45,7 +45,7 @@ export function SOQLWorkflowStepper({
         </span>
       </div>
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
         {steps.map((step, index) => {
           const isCompleted = step.status === "completed";
           const isActive = step.status === "active";
@@ -66,8 +66,9 @@ export function SOQLWorkflowStepper({
                 )}
               >
                 <span
+                  data-done={isCompleted}
                   className={cn(
-                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black transition-colors",
+                    "step-badge flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black transition-colors",
                     isCompleted
                       ? "bg-emerald-500 text-white"
                       : isActive
@@ -89,7 +90,11 @@ export function SOQLWorkflowStepper({
                 </span>
               </button>
               {index < steps.length - 1 && (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
+                <span
+                  aria-hidden="true"
+                  className="flow-pipe"
+                  data-state={isCompleted ? "full" : isActive ? "next" : "empty"}
+                />
               )}
             </React.Fragment>
           );

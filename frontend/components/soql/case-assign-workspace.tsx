@@ -16,6 +16,7 @@ import {
   type RoundRobinHistoryEntry,
 } from "@/lib/soql-generator-utils";
 import { cn } from "@/lib/utils";
+import { CloudLoader } from "@/components/vfx/cloud-loader";
 import {
   BarChart3,
   CheckCircle2,
@@ -597,7 +598,7 @@ export function CaseAssignWorkspace({
                   <div className="absolute inset-0 overflow-y-auto no-scrollbar space-y-2 pr-1 pb-4">
                     {caseOwnerLoadState === "loading" && (
                       <div className="p-8 flex flex-col items-center justify-center text-muted-foreground border border-dashed border-border/70 dark:border-white/[0.08] rounded-2xl bg-surface-recessed/40 dark:bg-white/[0.02]">
-                        <RotateCcw className="h-6 w-6 animate-spin mb-3 text-primary" />
+                        <CloudLoader className="mb-2" />
                         <span className="text-xs font-black uppercase tracking-widest">Syncing roster...</span>
                       </div>
                     )}
@@ -641,7 +642,7 @@ export function CaseAssignWorkspace({
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-1.5 shrink-0 opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
                           <Button
                             variant="ghost"
                             size="sm"

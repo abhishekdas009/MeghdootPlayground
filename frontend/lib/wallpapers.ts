@@ -15,6 +15,16 @@ export interface WallpaperPreset {
 export const WALLPAPER_PRESETS: WallpaperPreset[] = [
   // ── Animated Options (Live GPU Canvases) ──
   {
+    id: "living-sky",
+    name: "Meghdoot Sky",
+    type: "animated",
+    description: "Flight above a real volumetric sea of clouds: moonlit at night, sunlit by day. Clouds part under your cursor.",
+    badge: "Volumetric Clouds",
+    accentColor: "#7dd3fc",
+    previewDark: "linear-gradient(180deg, #050a1a 0%, #10203d 34%, #1b2f55 52%, #0a142b 100%)",
+    previewLight: "linear-gradient(180deg, #a9cdf3 0%, #e4f0fb 34%, #ffffff 56%, #cfe0f2 100%)",
+  },
+  {
     id: "aurora",
     name: "Aurora Borealis",
     type: "animated",
@@ -259,6 +269,10 @@ export const WALLPAPER_PRESETS: WallpaperPreset[] = [
 ];
 
 const WATERMARK_PALETTES: Record<string, { dark: [string, string, string]; light: [string, string, string] }> = {
+  "living-sky": {
+    dark: ["rgba(226, 238, 255, 0.74)", "rgba(125, 170, 230, 0.48)", "rgba(56, 100, 170, 0.14)"],
+    light: ["rgba(30, 84, 148, 0.56)", "rgba(56, 130, 200, 0.38)", "rgba(125, 180, 230, 0.08)"],
+  },
   aurora: {
     dark: ["rgba(209, 250, 229, 0.72)", "rgba(52, 211, 153, 0.54)", "rgba(56, 189, 248, 0.14)"],
     light: ["rgba(5, 150, 105, 0.58)", "rgba(2, 132, 199, 0.42)", "rgba(16, 185, 129, 0.08)"],

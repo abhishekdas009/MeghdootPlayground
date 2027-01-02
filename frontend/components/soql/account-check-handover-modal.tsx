@@ -3,8 +3,11 @@
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageOverlay } from "@/components/ui/page-overlay";
 import { isStatusCompletedOrCanceled, type AccountCheckResult } from "@/lib/cancellation-algo";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
+import { riseFromPress } from "@/lib/vfx-bus";
 import { toast } from "sonner";
 import { Check, Copy, Download, FileText, Sparkles, X } from "lucide-react";
 
@@ -244,12 +247,14 @@ export function AccountCheckHandoverModal({
   };
 
   return (
+    <PageOverlay>
     <div
       className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-3xl border border-slate-200/50 dark:border-white/10 bg-background dark:bg-[#07090e] shadow-[0_25px_70px_rgba(0,0,0,0.6)] overflow-hidden"
+        ref={riseFromPress}
+        className="modal-rise w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-3xl border border-slate-200/50 dark:border-white/10 bg-background dark:bg-[#07090e] shadow-[0_25px_70px_rgba(0,0,0,0.6)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5 sm:p-6 border-b border-border/70 dark:border-white/[0.08] flex items-center justify-between gap-4 bg-muted/20 dark:bg-white/[0.02]">
@@ -340,10 +345,13 @@ export function AccountCheckHandoverModal({
                 type="button"
                 onClick={() => setActiveTab(tabId)}
                 className={cn(
-                  "px-3 py-1 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0",
-                  activeTab === tabId ? "bg-blue-600 text-white shadow-xs" : "text-muted-foreground hover:text-foreground"
+                  "relative px-3 py-1 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0",
+                  activeTab === tabId ? "z-10 text-white" : "z-0 text-muted-foreground hover:text-foreground"
                 )}
               >
+                {activeTab === tabId && (
+                  <LiquidPill id="accountCheckHandoverTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+                )}
                 {label}
               </button>
             ))}
@@ -529,5 +537,6 @@ export function AccountCheckHandoverModal({
         </div>
       </div>
     </div>
+    </PageOverlay>
   );
 }

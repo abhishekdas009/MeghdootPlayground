@@ -64,7 +64,7 @@ export function QuickExporterBar({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border/80 bg-card/60 dark:bg-[#08090d]/80 p-3.5 backdrop-blur-md transition-all",
+        "rounded-2xl border border-border/80 bg-card/60 dark:bg-[#0c1220]/55 p-3.5 backdrop-blur-md transition-colors",
         className
       )}
     >

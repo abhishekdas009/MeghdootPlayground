@@ -17,7 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
-import { EASE_120HZ } from "@/lib/motion";
+import { BACKDROP_MOTION, MODAL_MOTION } from "@/lib/motion";
 
 interface ShortcutCategory {
   title: string;
@@ -157,17 +157,15 @@ export function KeyboardShortcutsModal() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [shortcutsModalOpen, setShortcutsModalOpen]);
 
-  if (!shortcutsModalOpen) return null;
-
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
+      {shortcutsModalOpen && <motion.div
+        {...BACKDROP_MOTION}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+      >
         <motion.div
-          initial={{ scale: 0.95, opacity: 0, y: 10 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.95, opacity: 0, y: 8 }}
-          transition={{ duration: 0.2, ease: EASE_120HZ }}
-          className="w-full max-w-2xl bg-white dark:bg-[#080b12] border border-slate-200 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+          {...MODAL_MOTION}
+          className="w-full max-w-2xl bg-white dark:bg-[#080b12] border border-slate-200 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
         >
           {/* Header */}
           <div className="flex items-center justify-between p-5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02]">
@@ -250,7 +248,7 @@ export function KeyboardShortcutsModal() {
             </Button>
           </div>
         </motion.div>
-      </div>
+      </motion.div>}
     </AnimatePresence>
   );
 }

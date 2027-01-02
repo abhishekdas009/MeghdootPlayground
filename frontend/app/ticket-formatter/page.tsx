@@ -7,7 +7,7 @@ import { GlassHero, GlassSpotlightCard } from "@/components/ui/glass-primitives"
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { GLASS_TAB_SPRING } from "@/lib/motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import {
   Copy,
   Download,
@@ -376,23 +376,20 @@ export default function TicketFormatterPage() {
                   const active = selectedFormat === f.id;
                   return (
                     <motion.button
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
                       type="button"
                       key={f.id}
                       onClick={() => setSelectedFormat(f.id)}
                       className={cn(
-                        "relative flex items-center justify-center min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer overflow-hidden",
+                        "relative flex items-center justify-center min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer",
                         active
-                          ? "border-sky-400/50 text-white shadow-md font-extrabold"
+                          ? "z-[1] border-sky-400/50 text-white shadow-md font-extrabold"
                           : "border-slate-200/70 dark:border-white/[0.08] bg-white/40 dark:bg-white/[0.04] text-foreground hover:border-blue-500/40 hover:bg-blue-500/[0.06]"
                       )}
                     >
                       {active && (
-                        <motion.div
-                          layoutId="activeFormatGridPill"
-                          transition={GLASS_TAB_SPRING}
-                          className="absolute inset-0 z-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700"
+                        <LiquidPill
+                          id="activeFormatGridPill"
+                          className="absolute inset-0 z-0 rounded-[11px] bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700"
                         />
                       )}
                       <span className="relative z-10 text-center leading-tight">{f.label}</span>
@@ -422,7 +419,7 @@ export default function TicketFormatterPage() {
                 <Button
                   onClick={handleCopyAll}
                   disabled={outputBatches.length === 0}
-                  className="h-9 px-4 rounded-xl bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 hover:brightness-110 text-white font-bold shadow-md shadow-blue-500/20 text-xs gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0"
+                  className="h-9 px-4 rounded-xl bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 hover:brightness-110 text-white font-bold shadow-md shadow-blue-500/20 text-xs gap-1.5 transition-all whitespace-nowrap shrink-0"
                 >
                   <Copy className="h-3.5 w-3.5" />
                   <span>Copy All</span>
@@ -431,7 +428,7 @@ export default function TicketFormatterPage() {
                   variant="outline"
                   onClick={handleDownload}
                   disabled={outputBatches.length === 0}
-                  className="h-9 px-4 rounded-xl border-border/70 bg-white/60 dark:bg-white/[0.05] backdrop-blur-md hover:border-blue-500/40 font-bold text-xs gap-1.5 transition-all active:scale-95 text-foreground whitespace-nowrap shrink-0"
+                  className="h-9 px-4 rounded-xl border-border/70 bg-white/60 dark:bg-white/[0.05] backdrop-blur-md hover:border-blue-500/40 font-bold text-xs gap-1.5 transition-all text-foreground whitespace-nowrap shrink-0"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Download</span>
@@ -485,6 +482,9 @@ export default function TicketFormatterPage() {
                   placeholder="Formatted tickets will appear here..."
                   className="h-full min-h-[220px] font-mono text-sm leading-relaxed rounded-2xl border-none bg-transparent text-blue-700 dark:text-sky-200 p-5 shadow-none resize-none no-scrollbar focus-visible:ring-0 focus-visible:outline-none"
                 />
+                {currentOutput && (
+                  <span key={`${selectedFormat}-${batchIndex}`} className="ink-sweep" aria-hidden="true" />
+                )}
               </div>
             </CardContent>
           </GlassSpotlightCard>

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EASE_120HZ } from "@/lib/motion";
+import { LiquidBar } from "@/components/vfx/liquid-bar";
 import {
   CheckCircle2,
   AlertTriangle,
@@ -376,7 +377,7 @@ export default function TicketValidatorPage() {
                     className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-blue-500/15 border border-blue-500/30 text-xs font-black text-blue-700 dark:text-sky-300"
                   >
                     <Percent className="h-3.5 w-3.5" />
-                    <span>{validationResult.matchPercentage}% Match</span>
+                    <span><AnimatedNumber value={validationResult.matchPercentage} />% Match</span>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -418,12 +419,12 @@ export default function TicketValidatorPage() {
                     </span>
                   </div>
                   <div className="h-2.5 w-full bg-slate-200/70 dark:bg-white/10 rounded-full overflow-hidden flex p-0.5">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${validationResult.matchPercentage}%` }}
-                      transition={{ duration: 0.45, ease: EASE_120HZ }}
-                      className="h-full rounded-full bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-                    />
+                    <div className="h-full w-full overflow-hidden rounded-full">
+                      <LiquidBar
+                        percent={validationResult.matchPercentage}
+                        className="bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -490,7 +491,9 @@ export default function TicketValidatorPage() {
                   </div>
                 ) : validationResult.status === "success" ? (
                   <div className="flex-1 flex flex-col items-center justify-center text-blue-700 dark:text-sky-300 text-xs font-bold p-4 gap-1.5">
-                    <CheckCircle2 className="h-6 w-6 text-sky-500" />
+                    <span className="bloom">
+                      <CheckCircle2 className="h-6 w-6 text-sky-500" />
+                    </span>
                     <span>All tickets in Block 2 exist in Block 1! Perfect match.</span>
                   </div>
                 ) : (

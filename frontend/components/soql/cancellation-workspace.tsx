@@ -27,6 +27,8 @@ import {
   type CancellationExecutionRow,
 } from "@/lib/soql-generator-utils";
 import { cn } from "@/lib/utils";
+import { LiquidBar } from "@/components/vfx/liquid-bar";
+import { SheetTurn } from "@/components/vfx/sheet-turn";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -452,12 +454,12 @@ export function CancellationWorkspace({
             </div>
           </CardHeader>
           <CardContent className="p-6 pt-5 flex-1 flex flex-col min-h-0 relative z-10">
-            <div className="flex flex-col overflow-hidden bg-transparent">
+            <SheetTurn index={cancellationExecutionBatchIndex} className="flex flex-col overflow-hidden bg-transparent">
               <SOQLHighlighter
                 query={cancellationQueryBatches[cancellationExecutionBatchIndex] || defaultStep2Query}
                 className="overflow-auto whitespace-pre-wrap break-words p-0 font-mono text-xs leading-relaxed selection:bg-rose-500/20 selection:text-rose-900 dark:selection:text-rose-100 text-slate-800 dark:text-sky-200 max-h-[320px] min-h-[100px]"
               />
-            </div>
+            </SheetTurn>
 
             {cancellationQueryBatches.length > 1 && (
               <div className="flex items-center justify-between gap-3 mt-4">
@@ -725,14 +727,13 @@ export function CancellationWorkspace({
                   </div>
                 ) : (
                   <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
-                    <div
+                    <LiquidBar
                       className={cn(
-                        "h-full rounded-full transition-all duration-300",
                         cancellationBatchSyncStatus.allBatchesPasted && cancellationBatchSyncStatus.allTicketsPresent
                           ? "bg-gradient-to-r from-emerald-400 to-teal-400"
                           : "bg-gradient-to-r from-sky-400 to-blue-500"
                       )}
-                      style={{ width: `${batchProgressPercent}%` }}
+                      percent={batchProgressPercent}
                     />
                   </div>
                 )}
@@ -871,12 +872,11 @@ export function CancellationWorkspace({
 
                         {batch.isPasted && (
                           <div className="absolute inset-x-0 bottom-0 h-[2px] bg-black/5 dark:bg-white/[0.06]">
-                            <div
+                            <LiquidBar
                               className={cn(
-                                "h-full transition-all duration-300",
                                 batch.state === "complete" ? "bg-emerald-400" : "bg-amber-400"
                               )}
-                              style={{ width: `${batch.coveragePercent}%` }}
+                              percent={batch.coveragePercent}
                             />
                           </div>
                         )}

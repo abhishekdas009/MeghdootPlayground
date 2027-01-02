@@ -34,6 +34,7 @@ import {
   GraduationCap,
 } from "lucide-react";
 import { toast } from "sonner";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/store/ui-store";
 
@@ -629,7 +630,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/60 px-4 pt-[10vh] backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/60 px-4 pt-[10vh] backdrop-blur-md"
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onOpenChange(false);
       }}
@@ -639,7 +640,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
         role="dialog"
         aria-modal="true"
         aria-label="Raycast Spotlight Command Palette"
-        className="relative flex w-full max-w-[720px] max-h-[78vh] flex-col overflow-hidden rounded-3xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#090b10] shadow-2xl animate-in zoom-in-95 duration-200"
+        className="relative flex w-full max-w-[720px] max-h-[78dvh] flex-col overflow-hidden rounded-3xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#090b10] shadow-2xl"
         onKeyDown={handleKeyDown}
       >
         {/* Top Specular Rim */}
@@ -694,12 +695,15 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
-                  "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap",
+                  "relative px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap",
                   activeTab === tab.id
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5"
+                    ? "z-10 text-white"
+                    : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/5"
                 )}
               >
+                {activeTab === tab.id && (
+                  <LiquidPill id="globalSearchFilter" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+                )}
                 {tab.label}
               </button>
             ))}

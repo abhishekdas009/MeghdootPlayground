@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { BACKDROP_MOTION, DRAWER_MOTION } from "@/lib/motion";
 import { toast } from "sonner";
 import {
   SlidersHorizontal,
@@ -21,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_DAILY_REPORT_PREFERENCES,
@@ -106,20 +108,19 @@ export function DailyReportPreferencesDrawer({
     toast.info("All Daily Report preferences restored to factory defaults.");
   };
 
-  if (!mounted || !isOpen) return null;
+  if (!mounted) return null;
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-end bg-black/65 backdrop-blur-sm animate-in fade-in duration-150"
+    <AnimatePresence>
+      {isOpen && <motion.div
+      {...BACKDROP_MOTION}
+      className="fixed inset-0 z-50 flex items-center justify-end bg-black/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Daily Report Preferences"
     >
       <motion.div
-        initial={{ x: 96, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        exit={{ x: 96, opacity: 0 }}
-        transition={{ type: "spring", stiffness: 360, damping: 32 }}
+        {...DRAWER_MOTION}
         className="w-full max-w-xl h-full bg-white/95 dark:bg-[#080b12]/95 backdrop-blur-2xl border-l border-slate-200/80 dark:border-white/[0.1] shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
@@ -174,12 +175,15 @@ export function DailyReportPreferencesDrawer({
                 type="button"
                 onClick={() => setActiveSection(tab.id)}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer",
+                  "relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer",
                   active
-                    ? "bg-blue-600 text-white shadow-sm shadow-blue-500/25"
-                    : "bg-white/70 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border border-border/70 hover:text-foreground"
+                    ? "z-10 border-transparent text-white"
+                    : "z-0 bg-white/70 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-border/70 hover:text-foreground"
                 )}
               >
+                {active && (
+                  <LiquidPill id="reportPreferencesSection" className="absolute -inset-px -z-10 rounded-xl bg-blue-600 shadow-sm shadow-blue-500/25" />
+                )}
                 <Icon className="h-3.5 w-3.5" />
                 <span>{tab.label}</span>
               </button>
@@ -953,7 +957,8 @@ export function DailyReportPreferencesDrawer({
           </div>
         </div>
       </motion.div>
-    </div>,
+    </motion.div>}
+    </AnimatePresence>,
     document.body
   );
 }

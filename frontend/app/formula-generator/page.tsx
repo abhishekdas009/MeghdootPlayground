@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { EASE_120HZ, GLASS_TAB_SPRING } from "@/lib/motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { EASE_120HZ } from "@/lib/motion";
 import { Copy, RefreshCcw, Sparkles, Calculator, CheckCircle2, ChevronRight, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -213,25 +214,22 @@ export default function FormulaGeneratorPage() {
                       initial={{ opacity: 0, x: -8 }}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: 0.04 + idx * 0.025, ease: EASE_120HZ }}
-                      whileHover={{ x: 2 }}
-                      whileTap={{ scale: 0.985 }}
                       onClick={() => {
                         setSelected(f.id);
                         setValues({});
                         setOutput("");
                       }}
                       className={cn(
-                        "group relative flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition-colors duration-200 cursor-pointer overflow-hidden",
+                        "group relative flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition-colors duration-200 cursor-pointer",
                         isSelected
-                          ? "border-sky-400/50 text-white shadow-[0_6px_20px_rgba(2,132,199,0.28)]"
+                          ? "z-[1] border-sky-400/50 text-white shadow-[0_6px_20px_rgba(2,132,199,0.28)]"
                           : "border-slate-200/70 dark:border-white/[0.08] bg-white/40 dark:bg-white/[0.03] hover:border-blue-500/35 hover:bg-blue-500/[0.05] text-foreground"
                       )}
                     >
                       {isSelected && (
-                        <motion.div
-                          layoutId="activeFormulaRailItem"
-                          transition={GLASS_TAB_SPRING}
-                          className="absolute inset-0 -z-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700"
+                        <LiquidPill
+                          id="activeFormulaRailItem"
+                          className="absolute inset-0 -z-0 rounded-[11px] bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700"
                         />
                       )}
                       <div className="relative z-10 min-w-0 flex-1">
@@ -367,6 +365,7 @@ export default function FormulaGeneratorPage() {
                   placeholder="Your generated formula will appear here..."
                   className="min-h-[128px] font-mono text-base bg-white/60 dark:bg-[#06070a]/70 border border-slate-200/80 dark:border-white/[0.09] text-blue-700 dark:text-sky-300 placeholder:text-muted-foreground/60 resize-none focus-visible:ring-sky-500/30 custom-scrollbar shadow-inner rounded-2xl p-4"
                 />
+                {output && <span key={output} className="ink-sweep rounded-2xl" aria-hidden="true" />}
                 {!effectiveOutput && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">

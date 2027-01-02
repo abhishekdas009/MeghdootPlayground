@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { GlassSpotlightCard, AnimatedNumber } from "@/components/ui/glass-primitives";
-import { GLASS_TAB_SPRING, EASE_120HZ } from "@/lib/motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { BACKDROP_MOTION, EASE_120HZ, MODAL_MOTION } from "@/lib/motion";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectSeparator } from "@/components/ui/select";
@@ -38,6 +39,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { CloudLoader } from "@/components/vfx/cloud-loader";
+import { PageOverlay } from "@/components/ui/page-overlay";
 import { trackDashboardEvent } from "@/lib/dashboard-tracker";
 import Editor from "@monaco-editor/react";
 import { SOQLSyntaxValidatorPanel } from "@/components/soql/soql-syntax-validator-panel";
@@ -62,6 +65,9 @@ interface LibraryQuery {
 type SortOption = "updated-desc" | "label-asc" | "category-asc" | "usage-desc" | "favourites-first";
 type FormState = Pick<LibraryQuery, "label" | "description" | "category" | "tags" | "soql">;
 type ViewMode = "grid" | "table";
+
+/** Three rows on a wide screen: more than fits above the fold on any of them. */
+const FIRST_CARDS = 9;
 
 const defaultForm: FormState = {
   label: "",
@@ -364,6 +370,11 @@ export default function QueryLibraryPage() {
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [viewMode, setViewMode] = React.useState<ViewMode>("grid");
   const [loading, setLoading] = React.useState(true);
+  // The cards near the screen come first; the rest are built in small slices, so their arrival never freezes the page
+  const [allCardsMounted, setAllCardsMounted] = React.useState(false);
+  React.useEffect(() => {
+    if (!loading) React.startTransition(() => setAllCardsMounted(true));
+  }, [loading]);
   const [saving, setSaving] = React.useState(false);
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [historyModalOpen, setHistoryModalOpen] = React.useState(false);
@@ -952,7 +963,7 @@ export default function QueryLibraryPage() {
     <div className="workspace-page mx-auto w-full max-w-7xl space-y-5 md:space-y-8 p-3 sm:p-5 lg:p-8">
       {/* ─── 1. FULL-WIDTH SALESFORCE LIGHTNING PAGE HEADER ───────────────── */}
       <motion.div
-        initial={{ opacity: 0, y: -12 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.34, ease: EASE_120HZ }}
         className="page-hero relative flex flex-col gap-4 md:gap-6 overflow-hidden rounded-3xl p-5 md:p-8"
@@ -999,7 +1010,7 @@ export default function QueryLibraryPage() {
 
             <Button
               onClick={openCreateForm}
-              className="h-11 px-6 rounded-xl bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 hover:brightness-110 text-white font-bold shadow-md shadow-blue-500/25 transition-all hover:-translate-y-0.5 gap-2 whitespace-nowrap w-full sm:w-auto"
+              className="h-11 px-6 rounded-xl bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 hover:brightness-110 text-white font-bold shadow-md shadow-blue-500/25 transition-all gap-2 whitespace-nowrap w-full sm:w-auto"
             >
               <Plus className="h-4 w-4 stroke-[2.5]" />
               <span>New Query</span>
@@ -1399,9 +1410,8 @@ export default function QueryLibraryPage() {
               title="Grid View"
             >
               {viewMode === "grid" && (
-                <motion.span
-                  layoutId="queryLibraryViewModePill"
-                  transition={GLASS_TAB_SPRING}
+                <LiquidPill
+                  id="queryLibraryViewModePill"
                   className="absolute inset-0 rounded-lg bg-white dark:bg-white/[0.1] border border-slate-200/70 dark:border-white/[0.12] shadow-sm"
                 />
               )}
@@ -1417,9 +1427,8 @@ export default function QueryLibraryPage() {
               title="Table View"
             >
               {viewMode === "table" && (
-                <motion.span
-                  layoutId="queryLibraryViewModePill"
-                  transition={GLASS_TAB_SPRING}
+                <LiquidPill
+                  id="queryLibraryViewModePill"
                   className="absolute inset-0 rounded-lg bg-white dark:bg-white/[0.1] border border-slate-200/70 dark:border-white/[0.12] shadow-sm"
                 />
               )}
@@ -1437,7 +1446,7 @@ export default function QueryLibraryPage() {
         <div className="flex min-h-[400px] flex-col items-center justify-center rounded-3xl border border-slate-200/50 dark:border-slate-800/50 bg-white/40 dark:bg-slate-900/40 backdrop-blur-xl p-12 text-center shadow-lg relative overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 via-transparent to-indigo-500/5 pointer-events-none" />
           <div className="relative z-10 flex flex-col items-center">
-            <RefreshCw className="h-10 w-10 animate-spin text-blue-500 mb-4" />
+            <CloudLoader className="mb-4" />
             <p className="text-base font-bold text-foreground">Loading Salesforce SOQL Library...</p>
             <p className="text-sm text-slate-500 mt-1">Syncing stored query templates from PostgreSQL database</p>
           </div>
@@ -1454,12 +1463,12 @@ export default function QueryLibraryPage() {
               : "Your query repository is currently empty. Create your first SOQL template or load our curated Salesforce CRM samples to get started immediately."}
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Button onClick={openCreateForm} className="gap-2 bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-500 hover:to-sky-500 text-white font-bold shadow-lg shadow-blue-500/20 h-12 px-8 rounded-xl transition-all hover:-translate-y-0.5">
+            <Button onClick={openCreateForm} className="gap-2 bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-500 hover:to-sky-500 text-white font-bold shadow-lg shadow-blue-500/20 h-12 px-8 rounded-xl transition-all">
               <Plus className="h-5 w-5 stroke-[2.5]" />
               Create First Query
             </Button>
             {!search && categoryFilter === "all" && (
-              <Button variant="outline" onClick={handleLoadSamples} className="gap-2 font-bold h-12 px-8 rounded-xl border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 shadow-sm transition-all hover:-translate-y-0.5">
+              <Button variant="outline" onClick={handleLoadSamples} className="gap-2 font-bold h-12 px-8 rounded-xl border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 shadow-sm transition-all">
                 <Sparkles className="h-5 w-5" />
                 Load 18 SFDC Templates
               </Button>
@@ -1469,13 +1478,18 @@ export default function QueryLibraryPage() {
       ) : viewMode === "grid" ? (
         /* ─── Grid View (Premium Frosted Glass Cards) ──────── */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
-          {filtered.map((query, index) => (
+          {(allCardsMounted ? filtered : filtered.slice(0, FIRST_CARDS)).map((query, index) => (
             <motion.div
               key={query.id}
               layout
               initial={{ opacity: 0, scale: 0.96, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ duration: 0.32, ease: EASE_120HZ, delay: Math.min(index * 0.035, 0.25) }}
+              transition={{
+                duration: 0.32,
+                ease: EASE_120HZ,
+                delay: Math.min(index * 0.035, 0.25),
+                layout: { type: "spring", bounce: 0.1, duration: 0.45 },
+              }}
               className="h-full"
             >
               <GlassSpotlightCard
@@ -1530,7 +1544,7 @@ export default function QueryLibraryPage() {
                     </pre>
                     <button
                       onClick={() => handleCopy(query)}
-                      className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-lg bg-white/90 dark:bg-slate-900/90 backdrop-blur-md hover:bg-blue-600 hover:text-white text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/[0.12] px-2.5 py-1 text-[11px] font-semibold opacity-0 group-hover/code:opacity-100 transition-all shadow-sm z-20 focus:opacity-100"
+                      className="absolute top-2.5 right-2.5 flex items-center gap-1.5 rounded-lg bg-white/90 dark:bg-slate-900/90 backdrop-blur-md hover:bg-blue-600 hover:text-white text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/[0.12] px-2.5 py-1 text-[11px] font-semibold opacity-0 group-hover/code:opacity-100 [@media(hover:none)]:opacity-100 transition-all shadow-sm z-20 focus:opacity-100"
                     >
                       {copiedId === query.id ? (
                         <>
@@ -1710,22 +1724,18 @@ export default function QueryLibraryPage() {
         </motion.div>
       )}
       {/* ─── VERSION HISTORY MODAL ───────────────────────── */}
+      <PageOverlay>
       <AnimatePresence>
         {historyModalOpen && historyQuery && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-hidden">
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              {...BACKDROP_MOTION}
               onClick={() => setHistoryModalOpen(false)}
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
             <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              transition={{ duration: 0.28, ease: EASE_120HZ }}
-              className="app-card glass-surface relative w-full max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl bg-white/90 dark:bg-[#090d16]/90 backdrop-blur-3xl border border-slate-200/80 dark:border-white/[0.1] shadow-2xl flex flex-col"
+              {...MODAL_MOTION}
+              className="app-card glass-surface relative w-full max-w-4xl max-h-[90dvh] overflow-hidden rounded-2xl bg-white/90 dark:bg-[#090d16]/90 backdrop-blur-3xl border border-slate-200/80 dark:border-white/[0.1] shadow-2xl flex flex-col"
             >
               <span className="glass-shimmer-line" />
               <CardHeader className="bg-white/50 dark:bg-white/[0.02] px-6 py-5 border-b border-slate-200/80 dark:border-white/[0.08] flex flex-row items-center justify-between shrink-0 relative z-10">
@@ -1750,7 +1760,7 @@ export default function QueryLibraryPage() {
               <div className="p-6 overflow-y-auto flex-1 bg-slate-50/40 dark:bg-[#050810]/60 relative z-10">
                 {loadingHistory ? (
                   <div className="flex items-center justify-center h-40">
-                    <RefreshCw className="h-8 w-8 animate-spin text-blue-500" />
+                    <CloudLoader />
                   </div>
                 ) : historyRecords.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-40 text-slate-400 dark:text-slate-500">
@@ -1802,6 +1812,7 @@ export default function QueryLibraryPage() {
           </div>
         )}
       </AnimatePresence>
+      </PageOverlay>
     </div>
   );
 }

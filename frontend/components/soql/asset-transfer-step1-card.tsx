@@ -8,6 +8,8 @@ import { step1CardVariants } from "@/components/soql/soql-motion";
 import { type UploadSummaryInfo } from "@/components/soql/soql-step1-card";
 import { parseAssetTransferPairs, type AssetTransferPair } from "@/lib/parsers";
 import { cn } from "@/lib/utils";
+import { CloudLoader } from "@/components/vfx/cloud-loader";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { toast } from "sonner";
 import { CheckCircle2, Pencil, PlayCircle, RotateCcw, Trash2, Upload } from "lucide-react";
 
@@ -86,10 +88,9 @@ export function AssetTransferStep1Card({
             )}
           >
             {assetTransferInputMode === "manual" && (
-              <motion.div
-                layoutId="assetTransferModeIndicator"
+              <LiquidPill
+                id="assetTransferModeIndicator"
                 className="absolute inset-0 bg-white dark:bg-white/15 rounded-lg shadow-sm -z-10"
-                transition={{ type: "spring", stiffness: 450, damping: 32 }}
               />
             )}
             <Pencil className="w-3.5 h-3.5 text-sky-400" />
@@ -106,10 +107,9 @@ export function AssetTransferStep1Card({
             )}
           >
             {assetTransferInputMode === "upload" && (
-              <motion.div
-                layoutId="assetTransferModeIndicator"
+              <LiquidPill
+                id="assetTransferModeIndicator"
                 className="absolute inset-0 bg-white dark:bg-white/15 rounded-lg shadow-sm -z-10"
-                transition={{ type: "spring", stiffness: 450, damping: 32 }}
               />
             )}
             <Upload className="w-3.5 h-3.5 text-sky-400" />
@@ -196,9 +196,7 @@ export function AssetTransferStep1Card({
                 {isDragging && <div className="absolute inset-0 z-50 pointer-events-none" />}
                 {uploadState === "reading" || uploadState === "scanning" ? (
                   <div className="flex flex-col items-center z-10 pointer-events-none">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/50 mb-3 animate-pulse">
-                      <RotateCcw className="h-5 w-5 text-blue-600 dark:text-blue-400 animate-spin" />
-                    </div>
+                    <CloudLoader className="mb-2" />
                     <p className="text-sm font-bold text-blue-600 dark:text-blue-400">
                       {uploadState === "reading" ? "Reading file..." : "Scanning Component & CID pairs..."}
                     </p>

@@ -5,8 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { Card, CardContent } from "@/components/ui/card";
-import { GlassSpotlightCard } from "@/components/ui/glass-primitives";
-import { EASE_120HZ, GLASS_TAB_SPRING } from "@/lib/motion";
+import { AnimatedNumber, GlassDepth, GlassSpotlightCard } from "@/components/ui/glass-primitives";
+import { EASE_120HZ } from "@/lib/motion";
 import { TypewriterQuotes } from "@/components/ui/typewriter-quotes";
 import { TodayHighlightCard } from "@/components/ui/today-highlight-card";
 
@@ -110,68 +110,46 @@ interface KPIConfig {
 }
 
 function KPICard({ label, value, totalValue, icon: Icon, iconBg, iconText, delay }: KPIConfig) {
-  const [displayValue, setDisplayValue] = React.useState(0);
-  const [displayTotal, setDisplayTotal] = React.useState(0);
-
-  React.useEffect(() => {
-    if (displayValue === value) return;
-    const start = displayValue;
-    const end = value;
-    const duration = 600;
-    const startTime = performance.now();
-
-    let frame: number;
-    const step = (now: number) => {
-      const progress = Math.min((now - startTime) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayValue(Math.round(start + (end - start) * eased));
-      if (progress < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [value, displayValue]);
-
-  React.useEffect(() => {
-    if (displayTotal === totalValue) return;
-    const start = displayTotal;
-    const end = totalValue;
-    const duration = 600;
-    const startTime = performance.now();
-
-    let frame: number;
-    const step = (now: number) => {
-      const progress = Math.min((now - startTime) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayTotal(Math.round(start + (end - start) * eased));
-      if (progress < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [totalValue, displayTotal]);
-
   return (
     <GlassSpotlightCard
       delay={delay}
       interactive
       className="h-full min-h-[11.25rem] rounded-2xl p-[clamp(1rem,2vw,1.5rem)]"
     >
-      <div className="relative flex h-full flex-col justify-between overflow-hidden">
-        <div className="pointer-events-none absolute top-0 right-0 p-3 opacity-[0.07] dark:opacity-[0.09]">
-          <Icon className="h-24 w-24 -mr-6 -mt-6 rotate-12" />
-        </div>
-        <div className="relative z-10 flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-[clamp(0.8125rem,1.2vw,0.95rem)] font-bold tracking-wide text-muted-foreground break-words">
+      <div className="relative flex h-full flex-col justify-between">
+        {/* Sits behind the glass, so it drifts against the tilt */}
+        <GlassDepth
+          depth={-11}
+          className="pointer-events-none absolute -bottom-5 -right-4 opacity-[0.06] dark:opacity-[0.07]"
+        >
+          <Icon className="h-28 w-28 -rotate-12" />
+        </GlassDepth>
+        <div className="relative z-10">
+          <div className="flex items-start justify-between gap-4">
+            <p className="min-w-0 flex-1 text-[clamp(0.8125rem,1.2vw,0.95rem)] font-bold tracking-wide text-muted-foreground break-words">
               {label}
             </p>
-            <div className="mt-2 flex items-baseline gap-2">
-              <p className="text-[clamp(2rem,5vw,2.75rem)] font-black tabular-nums text-foreground tracking-tight">
-                {displayValue.toLocaleString()}
+            <GlassDepth depth={7} className="shrink-0">
+              <div
+                className={cn(
+                  "flex h-[var(--icon-box-md)] w-[var(--icon-box-md)] items-center justify-center rounded-2xl shadow-lg ring-1 ring-white/25",
+                  iconBg, iconText
+                )}
+              >
+                <Icon className="h-[var(--icon-size-md)] w-[var(--icon-size-md)]" />
+              </div>
+            </GlassDepth>
+          </div>
+          {/* The number itself holds still: it is there to be read */}
+          <div className="-mt-2.5">
+            <div className="flex items-baseline gap-2">
+              <p className="text-[clamp(2rem,5vw,2.75rem)] font-black leading-none tabular-nums text-foreground tracking-tight">
+                <AnimatedNumber value={value} />
               </p>
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">/ wk</span>
+              <span className="shrink-0 whitespace-nowrap text-xs font-bold uppercase tracking-wider text-muted-foreground">/ wk</span>
             </div>
-            <p className="mt-1 text-xs font-medium text-muted-foreground">
-              All-time: <span className="font-bold text-foreground tabular-nums">{displayTotal.toLocaleString()}</span>
+            <p className="mt-2 text-xs font-medium text-muted-foreground">
+              All-time: <span className="font-bold text-foreground"><AnimatedNumber value={totalValue} /></span>
             </p>
             {value > 0 && (
               <motion.div
@@ -185,16 +163,6 @@ function KPICard({ label, value, totalValue, icon: Icon, iconBg, iconText, delay
               </motion.div>
             )}
           </div>
-          <motion.div
-            whileHover={{ scale: 1.08, rotate: 4 }}
-            transition={GLASS_TAB_SPRING}
-            className={cn(
-              "flex h-[var(--icon-box-md)] w-[var(--icon-box-md)] shrink-0 items-center justify-center rounded-2xl shadow-lg ring-1 ring-white/25",
-              iconBg, iconText
-            )}
-          >
-            <Icon className="h-[var(--icon-size-md)] w-[var(--icon-size-md)]" />
-          </motion.div>
         </div>
       </div>
     </GlassSpotlightCard>
@@ -208,7 +176,6 @@ function QuickActionCard({
   description,
   href,
   icon: Icon,
-  gradient,
   iconBg,
   delay,
 }: {
@@ -216,7 +183,6 @@ function QuickActionCard({
   description: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  gradient: string;
   iconBg: string;
   delay: number;
 }) {
@@ -227,16 +193,17 @@ function QuickActionCard({
         interactive
         className="h-full rounded-2xl p-5"
       >
-        <div className={cn("absolute inset-x-0 top-0 h-[2px] opacity-0 transition-opacity duration-300 group-hover:opacity-100", gradient)} />
         <div className="flex items-center gap-4">
-          <div
-            className={cn(
-              "flex h-13 w-13 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl text-white shadow-md ring-1 ring-white/25 transition-all duration-300 group-hover:scale-110 group-hover:shadow-lg",
-              iconBg
-            )}
-          >
-            <Icon className="h-6 w-6" />
-          </div>
+          <GlassDepth depth={6} className="shrink-0">
+            <div
+              className={cn(
+                "flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-2xl text-white shadow-md ring-1 ring-white/25 transition-shadow duration-300 group-hover:shadow-lg",
+                iconBg
+              )}
+            >
+              <Icon className="h-6 w-6" />
+            </div>
+          </GlassDepth>
           <div className="min-w-0 flex-1">
             <p className="text-base font-bold text-foreground transition-colors duration-200 group-hover:text-blue-600 dark:group-hover:text-sky-300">
               {title}
@@ -256,16 +223,15 @@ function QuickActionCard({
 
 // ─── Live Pulse Indicator ─────────────────────────────────────────────
 
-function LiveIndicator({ isLive }: { isLive: boolean }) {
+/** The ring leaves the dot each time fresh data really lands, so it is a heartbeat, not a decoration. */
+function LiveIndicator({ isLive, beat }: { isLive: boolean; beat: number }) {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
+    <div
       className="inline-flex items-center gap-2 rounded-full border border-blue-400/25 bg-white/60 dark:bg-white/[0.06] backdrop-blur-md px-3 py-1.5 shadow-sm"
     >
       <span className={cn("relative flex h-2.5 w-2.5", !isLive && "opacity-40")}>
         {isLive && (
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-75" />
+          <span key={beat} className="live-beat absolute inline-flex h-full w-full rounded-full bg-sky-400" />
         )}
         <span
           className={cn(
@@ -282,7 +248,7 @@ function LiveIndicator({ isLive }: { isLive: boolean }) {
       >
         {isLive ? "SYSTEM LIVE" : "OFFLINE"}
       </span>
-    </motion.div>
+    </div>
   );
 }
 
@@ -382,7 +348,6 @@ const quickActions = [
     description: "Generate SOQL from ticket numbers",
     href: "/soql-generator",
     icon: Terminal,
-    gradient: "bg-gradient-to-r from-blue-500 to-blue-700",
     iconBg: "bg-gradient-to-br from-blue-500 to-blue-700",
     delay: 0.1,
   },
@@ -391,7 +356,6 @@ const quickActions = [
     description: "Check product warranty details",
     href: "/warranty-finder",
     icon: FileSearch,
-    gradient: "bg-gradient-to-r from-cyan-400 to-blue-700",
     iconBg: "bg-gradient-to-br from-cyan-400 to-blue-700",
     delay: 0.15,
   },
@@ -400,7 +364,6 @@ const quickActions = [
     description: "Format tickets for any language",
     href: "/ticket-formatter",
     icon: Ticket,
-    gradient: "bg-gradient-to-r from-sky-400 to-blue-700",
     iconBg: "bg-gradient-to-br from-sky-400 to-blue-700",
     delay: 0.2,
   },
@@ -409,7 +372,6 @@ const quickActions = [
     description: "Create and manage query templates",
     href: "/template-manager",
     icon: Layers3,
-    gradient: "bg-gradient-to-r from-indigo-400 to-blue-800",
     iconBg: "bg-gradient-to-br from-indigo-400 to-blue-800",
     delay: 0.25,
   },
@@ -511,10 +473,7 @@ export default function DashboardPage() {
   return (
     <div className="workspace-page mx-auto w-full max-w-7xl space-y-10 p-4 sm:p-6 lg:p-8">
       {/* ─── Hero Header ─────────────────────────────────────────────────── */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
+      <section
         className="page-hero relative flex flex-col gap-6 overflow-hidden rounded-3xl p-8 lg:p-12"
       >
         <div className="absolute -top-40 -right-40 h-96 w-96 rounded-full bg-blue-500/10 blur-3xl dark:bg-blue-500/20 dark:mix-blend-screen" />
@@ -536,7 +495,7 @@ export default function DashboardPage() {
             </div>
             
             <div className="flex flex-wrap items-center gap-3">
-              <LiveIndicator isLive={isLive} />
+              <LiveIndicator isLive={isLive} beat={lastRefreshed.getTime()} />
               <span
                 className="hidden rounded-full border border-blue-300/30 bg-white/55 px-3 py-1.5 text-sm font-medium text-slate-600 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 sm:inline"
                 title={mounted ? formatExactTime(lastRefreshed.toISOString()) : undefined}
@@ -568,7 +527,7 @@ export default function DashboardPage() {
             <div className="relative w-[320px] h-[200px]">
               {/* Card 1 (Bottom, Portrait) */}
               <a href="https://drive.google.com/file/d/1h5JcEitXxFsXPWN5_kDkbhsKNhKyFBHB/view" target="_blank" rel="noopener noreferrer" 
-                 className="absolute left-6 top-0 z-10 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] origin-bottom-left group-hover:-rotate-12 group-hover:-translate-x-12 group-hover:scale-105 hover:!z-30 shadow-[0_10px_30px_rgba(0,10,40,0.2)] dark:shadow-black/60 hover:shadow-[0_20px_50px_rgba(1,118,211,0.4)] rounded-xl">
+                 className="absolute left-6 top-0 z-10 transition-all duration-500 ease-[var(--ease-spring)] origin-bottom-left group-hover:-rotate-12 group-hover:-translate-x-12 group-hover:scale-105 hover:!z-30 shadow-[0_10px_30px_rgba(0,10,40,0.2)] dark:shadow-black/60 hover:shadow-[0_20px_50px_rgba(1,118,211,0.4)] rounded-xl">
                 <div className="relative rounded-xl overflow-hidden w-[170px] h-[230px] group/item bg-white/5 dark:bg-black/20">
                   <Image src="/soql-sheet-portrait.jpg" alt="SOQL Queries Sheet" fill sizes="170px" className="object-cover" />
                   <div className="absolute inset-0 bg-blue-900/0 group-hover/item:bg-blue-900/10 dark:group-hover/item:bg-black/20 backdrop-blur-[0px] group-hover/item:backdrop-blur-[2px] transition-all duration-300 flex items-center justify-center">
@@ -579,7 +538,7 @@ export default function DashboardPage() {
               
               {/* Card 2 (Top, Landscape) */}
               <a href="https://drive.google.com/file/d/1mvatxSx3Y29qkzJVmflv5PvPzb2eOuai/view" target="_blank" rel="noopener noreferrer" 
-                 className="absolute right-0 top-10 z-20 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] origin-bottom-right group-hover:rotate-6 group-hover:translate-x-8 group-hover:scale-105 hover:!z-30 shadow-[0_15px_40px_rgba(0,10,40,0.25)] dark:shadow-black/80 hover:shadow-[0_20px_50px_rgba(1,118,211,0.4)] rounded-xl">
+                 className="absolute right-0 top-10 z-20 transition-all duration-500 ease-[var(--ease-spring)] origin-bottom-right group-hover:rotate-6 group-hover:translate-x-8 group-hover:scale-105 hover:!z-30 shadow-[0_15px_40px_rgba(0,10,40,0.25)] dark:shadow-black/80 hover:shadow-[0_20px_50px_rgba(1,118,211,0.4)] rounded-xl">
                 <div className="relative rounded-xl overflow-hidden w-[260px] h-[155px] group/item bg-white/5 dark:bg-black/20">
                   <Image src="/soql-sheet-landscape.jpg" alt="Salesforce Inspector" fill sizes="260px" className="object-cover" />
                   <div className="absolute inset-0 bg-blue-900/0 group-hover/item:bg-blue-900/10 dark:group-hover/item:bg-black/20 backdrop-blur-[0px] group-hover/item:backdrop-blur-[2px] transition-all duration-300 flex items-center justify-center">
@@ -594,7 +553,7 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
-      </motion.div>
+      </section>
 
       {/* ─── Primary KPI Row ────────────────────────────────────────── */}
       <div className="responsive-grid">
@@ -661,9 +620,15 @@ export default function DashboardPage() {
                       return (
                         <motion.li
                           key={entry.id}
+                          layout="position"
                           initial={{ opacity: 0, x: -10 }}
                           animate={{ opacity: 1, x: 0 }}
-                          transition={{ delay: index * 0.035, duration: 0.25, ease: EASE_120HZ }}
+                          transition={{
+                            delay: index * 0.035,
+                            duration: 0.25,
+                            ease: EASE_120HZ,
+                            layout: { type: "spring", bounce: 0.1, duration: 0.45 },
+                          }}
                           className="group relative flex items-center gap-4 px-5 py-4 transition-colors hover:bg-blue-500/[0.04] dark:hover:bg-white/[0.03] cursor-default overflow-hidden"
                         >
                           <div className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/10 to-transparent transition-transform duration-700 group-hover:translate-x-full" />

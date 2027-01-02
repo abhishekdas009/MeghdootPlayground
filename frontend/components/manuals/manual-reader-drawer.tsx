@@ -93,9 +93,9 @@ export function ManualReaderDrawer({
         exit={{ opacity: 0, x: 50 }}
         transition={{ type: "spring", stiffness: 350, damping: 30 }}
         className={cn(
-          "flex flex-col h-full bg-white dark:bg-[#07090e] border-l border-slate-200 dark:border-white/10 shadow-2xl z-40 transition-all",
+          "flex flex-col h-full bg-white dark:bg-[#07090e] border-l border-slate-200 dark:border-white/10 shadow-2xl z-40",
           isMaximized
-            ? "fixed inset-0 z-50"
+            ? "page-fullscreen fixed inset-0 z-50"
             : isSplitMode
             ? "w-full lg:w-[60%] xl:w-[65%]"
             : "w-full"

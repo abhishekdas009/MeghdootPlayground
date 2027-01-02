@@ -9,42 +9,33 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  HelpCircle,
-  ShieldCheck,
-  LayoutDashboard,
-  TerminalSquare,
-  FileSpreadsheet,
-  FileSearch,
-  Ticket,
-  Bookmark,
-  History,
-  BarChart2,
-  Binary,
-  BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/store/ui-store";
+import { NavDrop } from "@/components/vfx/nav-drop";
+import { NavIcon, type NavIconName } from "@/components/vfx/nav-icon";
+import { useSwipeDrawer } from "@/components/vfx/use-swipe-drawer";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 interface NavItem {
   label: string;
   href: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: NavIconName;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "SOQL Generator", href: "/soql-generator", icon: TerminalSquare },
-  { label: "Warranty Finder", href: "/warranty-finder", icon: FileSearch },
-  { label: "Formula Generator", href: "/formula-generator", icon: Binary },
-  { label: "Ticket Validator", href: "/ticket-validator", icon: ShieldCheck },
-  { label: "Ticket Formatter", href: "/ticket-formatter", icon: Ticket },
-  { label: "Daily Report Generator", href: "/daily-report-generator", icon: FileSpreadsheet },
-  { label: "User Manual Library", href: "/user-manuals", icon: BookOpen },
-  { label: "Query Library", href: "/template-manager", icon: Bookmark },
-  { label: "History", href: "/history", icon: History },
-  { label: "Analytics", href: "/analytics", icon: BarChart2 },
-  { label: "Help & Docs", href: "/help", icon: HelpCircle },
+  { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
+  { label: "SOQL Generator", href: "/soql-generator", icon: "terminal" },
+  { label: "Warranty Finder", href: "/warranty-finder", icon: "warranty" },
+  { label: "Formula Generator", href: "/formula-generator", icon: "formula" },
+  { label: "Ticket Validator", href: "/ticket-validator", icon: "shield" },
+  { label: "Ticket Formatter", href: "/ticket-formatter", icon: "ticket" },
+  { label: "Daily Report Generator", href: "/daily-report-generator", icon: "sheet" },
+  { label: "User Manual Library", href: "/user-manuals", icon: "book" },
+  { label: "Query Library", href: "/template-manager", icon: "bookmark" },
+  { label: "History", href: "/history", icon: "history" },
+  { label: "Analytics", href: "/analytics", icon: "chart" },
+  { label: "Help & Docs", href: "/help", icon: "help" },
 ];
 
 // ─── Unified Frosted White & Sapphire Blue Icon Mapping ──────────────────────
@@ -63,6 +54,42 @@ const NAV_ICON_BG: Record<string, string> = {
   "/help": "bg-sky-500/15 text-blue-700 dark:text-sky-300",
 };
 const DIVIDERS_AFTER = new Set(["/daily-report-generator", "/analytics"]);
+
+/** The phone's navigation: pull it out from the left, push it back with a finger. */
+function MobileDrawer({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const { panelRef, panelProps, scrimOpacity } = useSwipeDrawer<HTMLElement>({ side: "left", onClose });
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <>
+      <motion.button
+        type="button"
+        aria-label="Close navigation overlay"
+        className="fixed inset-0 z-50 touch-none bg-black/60 active:![scale:none] md:hidden"
+        style={{ opacity: scrimOpacity }}
+        onClick={onClose}
+      />
+      <motion.aside
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Primary mobile navigation"
+        {...panelProps}
+        className="fixed inset-y-0 left-0 z-50 flex w-[min(19rem,calc(100vw-2rem))] flex-col overflow-hidden border-r border-border/20 bg-card/[0.97] dark:bg-card dark:border-white/10 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl md:hidden"
+      >
+        {children}
+      </motion.aside>
+    </>
+  );
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed);
@@ -80,11 +107,26 @@ export function Sidebar() {
 
   const isExpanded = !sidebarCollapsed || sidebarHovered;
 
+  // The selection moves on the click itself; the page follows as soon as it has loaded
+  const [pendingHref, setPendingHref] = React.useState<string | null>(null);
+  React.useEffect(() => setPendingHref(null), [pathname]);
+  React.useEffect(() => {
+    if (!pendingHref) return;
+    const giveUp = window.setTimeout(() => setPendingHref(null), 20_000);
+    return () => window.clearTimeout(giveUp);
+  }, [pendingHref]);
+
+  const currentHref = NAV_ITEMS.find(
+    (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+  )?.href;
+  const selectedHref = pendingHref ?? currentHref;
+
+  const closeMobileSidebar = React.useCallback(() => setMobileSidebarOpen(false), [setMobileSidebarOpen]);
+
   const renderNavItems = (onNavigate?: () => void, isMobile = false) =>
     NAV_ITEMS.map((item) => {
-      const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+      const isActive = item.href === selectedHref;
       const isCompact = !isExpanded && !isMobile;
-      const Icon = item.icon;
       const iconBg = NAV_ICON_BG[item.href] ?? "bg-blue-500/15 text-blue-700 dark:text-sky-300";
       const showDivider = DIVIDERS_AFTER.has(item.href);
 
@@ -98,7 +140,9 @@ export function Sidebar() {
               }
               onNavigate?.();
             }}
-            aria-current={isActive ? "page" : undefined}
+            onNavigate={() => setPendingHref(item.href)}
+            draggable={isMobile ? false : undefined}
+            aria-current={item.href === currentHref ? "page" : undefined}
             data-active={isActive ? "true" : undefined}
             className={cn(
               "sidebar-nav-link group relative flex items-center rounded-xl border border-transparent text-[13px] font-bold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
@@ -109,13 +153,6 @@ export function Sidebar() {
             )}
             title={isCompact ? item.label : undefined}
           >
-            {isActive && (
-              <motion.div
-                layoutId={isMobile ? "mobileSidebarActivePill" : "desktopSidebarActivePill"}
-                transition={{ type: "spring", stiffness: 460, damping: 34, mass: 0.75 }}
-                className="pointer-events-none absolute inset-0 -z-10 rounded-xl bg-gradient-to-r from-blue-500/10 to-sky-400/5 dark:from-sky-400/15 dark:to-blue-600/5"
-              />
-            )}
             {/* Icon box */}
             <div
               className={cn(
@@ -125,14 +162,14 @@ export function Sidebar() {
                   : "text-muted-foreground group-hover:text-blue-600 dark:group-hover:text-sky-300 bg-transparent group-hover:bg-blue-500/10 dark:group-hover:bg-white/[0.06]"
               )}
             >
-              <Icon className="h-4.5 w-4.5" />
+              <NavIcon name={item.icon} active={isActive} />
             </div>
 
             {/* Label (CSS transition avoids per-frame JS width reflow across 12 links) */}
             <span
               className={cn(
                 "truncate tracking-tight whitespace-nowrap transition-opacity duration-150",
-                isCompact ? "hidden w-0 opacity-0" : "inline-block opacity-100"
+                isCompact ? "hidden w-0 opacity-0" : "sidebar-label-in inline-block opacity-100"
               )}
             >
               {item.label}
@@ -251,7 +288,8 @@ export function Sidebar() {
         )}
       >
         {/* Nav items container */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1 no-scrollbar">
+        <nav className="relative flex-1 space-y-1 overflow-y-auto px-2.5 pb-3 pt-2 no-scrollbar">
+          <NavDrop href={selectedHref} />
           {renderNavItems()}
         </nav>
 
@@ -262,26 +300,7 @@ export function Sidebar() {
       {/* ─── Mobile Phone & Touch Screen Slide-Over Drawer ───────────── */}
       <AnimatePresence initial={false}>
         {mobileSidebarOpen && (
-          <>
-            <motion.button
-              type="button"
-              aria-label="Close navigation overlay"
-              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs md:hidden"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileSidebarOpen(false)}
-            />
-            <motion.aside
-              role="dialog"
-              aria-modal="true"
-              aria-label="Primary mobile navigation"
-              initial={{ x: "-100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="fixed inset-y-0 left-0 z-50 flex w-[min(19rem,calc(100vw-2rem))] flex-col overflow-hidden border-r border-border/20 bg-card/90 dark:bg-card dark:border-white/10 backdrop-blur-2xl pt-[env(safe-area-inset-top)] shadow-2xl md:hidden"
-            >
+            <MobileDrawer key="mobile-drawer" onClose={closeMobileSidebar}>
               {/* Mobile Header with Logo and Close X */}
               <div className="flex min-h-16 items-center justify-between border-b border-border/20 px-4 bg-transparent">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -310,8 +329,8 @@ export function Sidebar() {
                 </div>
                 <button
                   type="button"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground border border-border/60 bg-card shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                  onClick={() => setMobileSidebarOpen(false)}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground border border-border/60 bg-card shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  onClick={closeMobileSidebar}
                   aria-label="Close navigation"
                 >
                   <X className="h-5 w-5" />
@@ -319,14 +338,14 @@ export function Sidebar() {
               </div>
 
               {/* Mobile Scrollable Nav List */}
-              <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] no-scrollbar">
-                {renderNavItems(() => setMobileSidebarOpen(false), true)}
+              <nav className="relative flex-1 space-y-1 overflow-y-auto px-3 pb-4 pt-3 no-scrollbar">
+                <NavDrop href={selectedHref} />
+                {renderNavItems(closeMobileSidebar, true)}
               </nav>
 
               {/* Mobile Footer with Theme Toggle and User Profile */}
               {renderSidebarFooter(true)}
-            </motion.aside>
-          </>
+            </MobileDrawer>
         )}
       </AnimatePresence>
     </>

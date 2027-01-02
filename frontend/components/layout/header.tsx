@@ -37,6 +37,7 @@ import { useUIStore } from "@/store/ui-store";
 import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
 import { EmptyActivityIllustration } from "@/components/ui/illustrations";
+import { prefersCalmMotion } from "@/lib/vfx-bus";
 
 const GlobalSearchModal = dynamic(
   () => import("@/components/layout/global-search-modal").then((m) => m.GlobalSearchModal),
@@ -52,6 +53,8 @@ type ViewTransitionDocument = Document & {
 };
 
 const THEME_STORAGE_KEY = "meghdoot-theme-v2";
+/** The page background of each theme, see --color-background in globals.css */
+const STATUS_BAR_COLORS: Record<ThemeMode, string> = { light: "#f8fafc", dark: "#030305" };
 const NOTIFICATION_LAST_SEEN_STORAGE_KEY = "meghdoot-last-seen-activity-at";
 
 function notificationMeta(type: ActivityEntry["type"]) {
@@ -131,6 +134,11 @@ export function Header() {
     document.documentElement.classList.toggle("dark", nextTheme === "dark");
   }, []);
 
+  // A phone colours its status bar with this, so it has to follow the theme
+  React.useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", STATUS_BAR_COLORS[theme]);
+  }, [theme]);
+
   React.useEffect(() => {
     const storedMarker = window.localStorage.getItem(NOTIFICATION_LAST_SEEN_STORAGE_KEY);
     const hasValidMarker = storedMarker && Number.isFinite(Date.parse(storedMarker));
@@ -153,7 +161,7 @@ export function Header() {
   const toggleTheme = React.useCallback((event?: React.MouseEvent) => {
     const nextTheme: ThemeMode = theme === "dark" ? "light" : "dark";
     const root = document.documentElement;
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const prefersReducedMotion = prefersCalmMotion();
 
     const doc = document as ViewTransitionDocument;
     if (typeof doc.startViewTransition === "function" && !prefersReducedMotion) {
@@ -187,8 +195,8 @@ export function Header() {
               ],
             },
             {
-              duration: 500,
-              easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+              duration: 640,
+              easing: "cubic-bezier(0.77, 0, 0.175, 1)",
               pseudoElement: "::view-transition-new(root)",
             }
           );
@@ -258,7 +266,7 @@ export function Header() {
 
   return (
     <header className="desktop-command-bar fixed top-0 left-0 right-0 z-50 h-14 w-full border-b border-border/40 bg-background/70 backdrop-blur-md shadow-[0_1px_0_rgb(255_255_255_/_0.04)] transition-colors duration-150" suppressHydrationWarning>
-      <div className="flex h-full items-center justify-between px-4 sm:px-5 gap-3" suppressHydrationWarning>
+      <div className="flex h-full items-center justify-between px-3 sm:px-5 gap-2 sm:gap-3" suppressHydrationWarning>
         {/* Left Section: Menu & Brand */}
         <div className="flex items-center gap-2.5 shrink-0" suppressHydrationWarning>
           {/* Mobile hamburger */}
@@ -317,7 +325,7 @@ export function Header() {
                 className="hidden shrink-0 rounded-xl shadow-sm dark:block"
                 priority
               />
-              <div className="flex flex-col leading-none pr-4">
+              <div className="hidden flex-col leading-none min-[350px]:flex sm:pr-4">
                 <span className="text-lg font-extrabold tracking-tight text-foreground">
                   Meghdoot
                 </span>
@@ -392,21 +400,22 @@ export function Header() {
           </div>
         </div>
 
-        <div className="flex flex-1 md:flex-none items-center justify-end gap-3 shrink-0">
+        <div className="flex flex-1 md:flex-none items-center justify-end gap-2 sm:gap-3 shrink-0">
           {/* Mobile Search Trigger Button */}
           <button
             onClick={() => setSearchOpen(true)}
-            className="flex md:hidden items-center gap-2 px-3 py-1.5 rounded-full border border-border/80 bg-muted/30 hover:bg-muted/50 text-xs font-bold text-muted-foreground hover:text-foreground transition-all shadow-xs"
+            className="flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full border border-border/80 bg-muted/30 text-xs font-bold text-muted-foreground shadow-xs transition-colors hover:bg-muted/50 hover:text-foreground sm:w-auto sm:px-3 md:hidden"
+            aria-label="Search"
           >
             <Search className="h-3.5 w-3.5 text-primary" />
-            <span>Search...</span>
+            <span className="hidden sm:inline">Search...</span>
           </button>
 
           {/* Mobile Ergonomics Button */}
           <button
             type="button"
             onClick={() => setErgonomicsModalOpen(true)}
-            className="relative flex md:hidden h-8 w-8 items-center justify-center rounded-full border border-border/70 bg-muted/30 hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-all shadow-xs"
+            className="relative flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/30 hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-colors shadow-xs"
             aria-label="Open visual ergonomics and density controls"
             title="Visual Ergonomics & Density (Alt+E)"
           >
@@ -420,7 +429,7 @@ export function Header() {
           <button
             type="button"
             onClick={toggleTheme}
-            className="flex md:hidden h-8 w-8 items-center justify-center rounded-full border border-border/70 bg-muted/30 hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-all shadow-xs"
+            className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/30 hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-colors shadow-xs"
             aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           >
             {theme === "dark" ? (
@@ -528,7 +537,7 @@ export function Header() {
               type="button"
               onClick={() => setErgonomicsModalOpen(true)}
               className={cn(
-                "relative flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 transition-all duration-200 shadow-xs active:scale-95",
+                "relative flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 transition-all duration-200 shadow-xs",
                 ergonomicsModalOpen
                   ? "bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-600 text-white border-sky-400/50 shadow-blue-500/30 ring-2 ring-sky-400/40"
                   : "border-border/70 bg-card/60 backdrop-blur-md hover:bg-card hover:border-primary/40 text-muted-foreground hover:text-foreground"
@@ -556,7 +565,7 @@ export function Header() {
               type="button"
               onClick={() => setWallpaperModalOpen(true)}
               className={cn(
-                "relative flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl border transition-all duration-200 shadow-xs active:scale-95",
+                "relative flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl border transition-all duration-200 shadow-xs",
                 wallpaperModalOpen
                   ? "bg-gradient-to-br from-sky-400 via-blue-600 to-blue-700 text-white border-sky-400/50 shadow-blue-500/30 ring-2 ring-sky-400/40"
                   : "border-border/70 bg-card/60 backdrop-blur-md hover:bg-card hover:border-primary/40 text-muted-foreground hover:text-foreground"
@@ -601,9 +610,12 @@ export function Header() {
                   className="group relative flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground transition-[transform,color] duration-200 hover:-translate-y-px hover:text-[#0176d3] focus-visible:outline-none data-[state=open]:text-[#0176d3] dark:hover:text-blue-400"
                   aria-label={unreadActivityCount > 0 ? `Activity updates, ${unreadActivityCount} unread` : "Activity updates"}
                 >
+                  {/* Swings from its crown, and only when something new has arrived */}
                   <motion.span
-                    whileHover={{ rotate: [0, -8, 7, -3, 0] }}
-                    transition={{ duration: 0.45, ease: "easeOut" }}
+                    key={unreadActivityCount}
+                    animate={unreadActivityCount > 0 ? { rotate: [0, -16, 12, -8, 4, 0] } : undefined}
+                    transition={{ duration: 0.8, ease: "easeOut" }}
+                    style={{ transformOrigin: "50% 10%" }}
                     className="relative flex"
                   >
                     <BellRing className="h-[18px] w-[18px]" strokeWidth={1.9} />
@@ -716,7 +728,7 @@ export function Header() {
             href="https://www.bluestarindia.com/" 
             target="_blank" 
             rel="noopener noreferrer"
-            className="h-8 md:h-10 w-24 md:w-32 border-l border-border/60 pl-2 md:pl-3 ml-1 md:ml-2 flex items-center shrink-0 hover:opacity-80 transition-opacity cursor-pointer"
+            className="hidden sm:flex h-8 md:h-10 w-24 md:w-32 border-l border-border/60 pl-2 md:pl-3 ml-1 md:ml-2 items-center shrink-0 hover:opacity-80 transition-opacity cursor-pointer"
           >
             <Image
               src="/Blue%20Star%20Logo%20PNG.png"

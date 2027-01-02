@@ -33,8 +33,10 @@ import {
 } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useDashboardStore } from "@/lib/dashboard-store";
-import { AnimatedNumber, GlassHero, GlassSpotlightCard } from "@/components/ui/glass-primitives";
-import { EASE_120HZ, GLASS_TAB_SPRING, PANEL_SWAP_MOTION } from "@/lib/motion";
+import { AnimatedNumber, GlassDepth, GlassHero, GlassSpotlightCard } from "@/components/ui/glass-primitives";
+import { LiquidBar } from "@/components/vfx/liquid-bar";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { EASE_120HZ, PANEL_SWAP_MOTION } from "@/lib/motion";
 
 // Types for DB responses
 interface MetricSnapshot {
@@ -380,9 +382,8 @@ export default function AnalyticsPage() {
                     )}
                   >
                     {isActive && (
-                      <motion.span
-                        layoutId="analyticsTimeRangePill"
-                        transition={GLASS_TAB_SPRING}
+                      <LiquidPill
+                        id="analyticsTimeRangePill"
                         className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-blue-600 to-sky-600 shadow-sm shadow-blue-500/25"
                       />
                     )}
@@ -499,28 +500,23 @@ export default function AnalyticsPage() {
             pct: 95,
           },
         ].map((card, idx) => (
-          <motion.div
-            key={card.key}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, ease: EASE_120HZ, delay: idx * 0.04 }}
-            className="h-full"
-          >
+          <div key={card.key} className="h-full">
             <GlassSpotlightCard
+              interactive
+              delay={idx * 0.035}
               spotlightColor="rgba(59, 130, 246, 0.14)"
               className="relative h-full min-h-[192px] flex flex-col p-5 pt-6 sm:p-6 group"
             >
-              {/* Top Gradient Accent Bar */}
-              <div className={cn("absolute inset-x-0 top-0 h-[3px] opacity-85 bg-gradient-to-r", card.gradient)} />
-
               {/* Header: Title and Icon */}
               <div className="relative z-10 mb-4 flex items-start justify-between gap-4">
                 <span className="min-h-[2.5rem] max-w-[12rem] text-[11px] font-bold uppercase leading-[1.35] tracking-wider text-slate-500 dark:text-slate-400">
                   {card.label}
                 </span>
-                <div className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-105 shadow-sm border border-blue-500/15", card.iconColor)}>
-                  <card.icon className="h-5 w-5" />
-                </div>
+                <GlassDepth depth={6} className="shrink-0">
+                  <div className={cn("flex h-10 w-10 items-center justify-center rounded-xl shadow-sm border border-blue-500/15", card.iconColor)}>
+                    <card.icon className="h-5 w-5" />
+                  </div>
+                </GlassDepth>
               </div>
 
               {/* Metrics */}
@@ -537,16 +533,15 @@ export default function AnalyticsPage() {
               {/* Progress Bar Footer */}
               <div className="relative z-10 pt-2 mt-auto">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/[0.06]">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${card.pct}%` }}
-                    transition={{ duration: 0.9, ease: EASE_120HZ, delay: 0.2 + idx * 0.04 }}
-                    className={cn("h-full rounded-full bg-gradient-to-r", card.gradient)}
+                  <LiquidBar
+                    percent={card.pct}
+                    delay={0.2 + idx * 0.035}
+                    className={cn("bg-gradient-to-r", card.gradient)}
                   />
                 </div>
               </div>
             </GlassSpotlightCard>
-          </motion.div>
+          </div>
         ))}
       </div>
 
@@ -592,9 +587,8 @@ export default function AnalyticsPage() {
                       )}
                     >
                       {active && (
-                        <motion.span
-                          layoutId="analyticsExplorerTabPill"
-                          transition={GLASS_TAB_SPRING}
+                        <LiquidPill
+                          id="analyticsExplorerTabPill"
                           className="absolute inset-0 -z-10 rounded-lg bg-white dark:bg-white/[0.1] border border-slate-200/70 dark:border-white/[0.12] shadow-sm"
                         />
                       )}
@@ -723,7 +717,7 @@ export default function AnalyticsPage() {
                                       {(t.usageCount || 12).toLocaleString()} <span className="text-[10px] font-medium text-slate-400 uppercase">runs</span>
                                     </div>
                                     <div className="h-1.5 w-full rounded-full bg-slate-200/70 dark:bg-white/[0.06] overflow-hidden">
-                                      <div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-500 transition-all" style={{ width: `${pct}%` }} />
+                                      <LiquidBar percent={pct} delay={idx * 0.04} className="bg-gradient-to-r from-blue-600 to-sky-500" />
                                     </div>
                                   </div>
 
@@ -789,11 +783,10 @@ export default function AnalyticsPage() {
                             </div>
                             
                             <div className="h-1.5 w-full rounded-full bg-slate-200/70 dark:bg-white/[0.06] overflow-hidden">
-                              <motion.div
-                                initial={{ width: 0 }}
-                                animate={{ width: `${cat.pct}%` }}
-                                transition={{ duration: 0.9, ease: EASE_120HZ, delay: 0.15 + idx * 0.06 }}
-                                className={cn("h-full rounded-full", idx % 2 === 0 ? "bg-gradient-to-r from-blue-600 to-sky-500" : "bg-gradient-to-r from-sky-500 to-blue-500")}
+                              <LiquidBar
+                                percent={cat.pct}
+                                delay={0.1 + idx * 0.045}
+                                className={cn(idx % 2 === 0 ? "bg-gradient-to-r from-blue-600 to-sky-500" : "bg-gradient-to-r from-sky-500 to-blue-500")}
                               />
                             </div>
                           </motion.div>
@@ -900,9 +893,8 @@ export default function AnalyticsPage() {
                       )}
                     >
                       {active && (
-                        <motion.span
-                          layoutId="analyticsEventFilterPill"
-                          transition={GLASS_TAB_SPRING}
+                        <LiquidPill
+                          id="analyticsEventFilterPill"
                           className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-blue-600 to-sky-600"
                         />
                       )}
@@ -913,7 +905,7 @@ export default function AnalyticsPage() {
               </div>
             </CardHeader>
 
-            <CardContent className="analytics-panel-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-slate-50/30 dark:bg-[#050810]/50 p-4 relative z-10">
+            <CardContent className="analytics-panel-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-slate-50/20 dark:bg-[#050810]/20 p-4 relative z-10">
               {filteredEvents.length === 0 ? (
                 /* Fallback rich log if DB events table is fresh/empty */
                 [

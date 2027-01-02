@@ -39,6 +39,7 @@ import {
   Table2,
   AlertCircle,
 } from "lucide-react";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
 import { useUIStore, type CaseOwnerSummary } from "@/store/ui-store";
 import {
@@ -742,12 +743,15 @@ export function TrainingTimePickerSection({
                       setClockMode("hour");
                     }}
                     className={cn(
-                      "px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5",
+                      "relative px-2.5 py-1 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5",
                       activeTarget === "start"
-                        ? "bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm shadow-sky-500/25"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "z-10 text-white"
+                        : "z-0 text-muted-foreground hover:text-foreground"
                     )}
                   >
+                    {activeTarget === "start" && (
+                      <LiquidPill id="momClockTarget" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 shadow-sm shadow-sky-500/25" />
+                    )}
                     <Clock className="h-3 w-3" />
                     <span>Start: {startTime}</span>
                   </button>
@@ -758,12 +762,15 @@ export function TrainingTimePickerSection({
                       setClockMode("hour");
                     }}
                     className={cn(
-                      "px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5",
+                      "relative px-2.5 py-1 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5",
                       activeTarget === "end"
-                        ? "bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-sm shadow-sky-500/25"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "z-10 text-white"
+                        : "z-0 text-muted-foreground hover:text-foreground"
                     )}
                   >
+                    {activeTarget === "end" && (
+                      <LiquidPill id="momClockTarget" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 shadow-sm shadow-sky-500/25" />
+                    )}
                     <Clock className="h-3 w-3" />
                     <span>End: {endTime}</span>
                   </button>
@@ -820,24 +827,30 @@ export function TrainingTimePickerSection({
                     type="button"
                     onClick={() => handleSelectPeriod("AM")}
                     className={cn(
-                      "px-2.5 py-0.5 rounded text-[11px] font-black tracking-wider transition-all",
+                      "relative px-2.5 py-0.5 rounded text-[11px] font-black tracking-wider transition-colors",
                       currentPeriod === "AM"
-                        ? "bg-sky-500 text-white shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "z-10 text-white"
+                        : "z-0 text-muted-foreground hover:text-foreground"
                     )}
                   >
+                    {currentPeriod === "AM" && (
+                      <LiquidPill id="momClockPeriod" className="absolute inset-0 -z-10 rounded bg-sky-500 shadow-xs" />
+                    )}
                     AM
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSelectPeriod("PM")}
                     className={cn(
-                      "px-2.5 py-0.5 rounded text-[11px] font-black tracking-wider transition-all",
+                      "relative px-2.5 py-0.5 rounded text-[11px] font-black tracking-wider transition-colors",
                       currentPeriod === "PM"
-                        ? "bg-sky-500 text-white shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "z-10 text-white"
+                        : "z-0 text-muted-foreground hover:text-foreground"
                     )}
                   >
+                    {currentPeriod === "PM" && (
+                      <LiquidPill id="momClockPeriod" className="absolute inset-0 -z-10 rounded bg-sky-500 shadow-xs" />
+                    )}
                     PM
                   </button>
                 </div>
@@ -1943,12 +1956,15 @@ export function TrainingMOMMaker({
                   type="button"
                   onClick={() => setTrainingMode("SDE")}
                   className={cn(
-                    "py-2 px-3 rounded-lg text-xs font-black tracking-wider uppercase transition-all flex items-center justify-center gap-1.5 whitespace-nowrap",
+                    "relative py-2 px-3 rounded-lg text-xs font-black tracking-wider uppercase transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap",
                     trainingMode === "SDE"
-                      ? "bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md shadow-sky-500/25 font-bold"
-                      : "text-slate-600 dark:text-slate-400 hover:text-foreground"
+                      ? "z-10 text-white font-bold"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-foreground"
                   )}
                 >
+                  {trainingMode === "SDE" && (
+                    <LiquidPill id="momTrainingMode" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 shadow-md shadow-sky-500/25" />
+                  )}
                   <Sparkles className="h-3.5 w-3.5 shrink-0" />
                   <span>SDE Training</span>
                 </button>
@@ -1956,12 +1972,15 @@ export function TrainingMOMMaker({
                   type="button"
                   onClick={() => setTrainingMode("CP")}
                   className={cn(
-                    "py-2 px-3 rounded-lg text-xs font-black tracking-wider uppercase transition-all flex items-center justify-center gap-1.5 whitespace-nowrap",
+                    "relative py-2 px-3 rounded-lg text-xs font-black tracking-wider uppercase transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap",
                     trainingMode === "CP"
-                      ? "bg-gradient-to-r from-purple-500 to-indigo-600 text-white shadow-md shadow-purple-500/25 font-bold"
-                      : "text-slate-600 dark:text-slate-400 hover:text-foreground"
+                      ? "z-10 text-white font-bold"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-foreground"
                   )}
                 >
+                  {trainingMode === "CP" && (
+                    <LiquidPill id="momTrainingMode" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-purple-500 to-indigo-600 shadow-md shadow-purple-500/25" />
+                  )}
                   <BookOpen className="h-3.5 w-3.5 shrink-0" />
                   <span>CP Training</span>
                 </button>
@@ -2392,7 +2411,7 @@ export function TrainingMOMMaker({
                 <Button
                   size="sm"
                   onClick={handleCopyEmail}
-                  className="flex-1 sm:flex-none gap-2 bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-500 hover:to-sky-500 text-white font-extrabold text-xs h-9 px-4 rounded-xl shadow-md shadow-blue-500/25 transition-all hover:-translate-y-0.5 active:translate-y-0"
+                  className="flex-1 sm:flex-none gap-2 bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-500 hover:to-sky-500 text-white font-extrabold text-xs h-9 px-4 rounded-xl shadow-md shadow-blue-500/25 transition-all"
                   title="Copy HTML formatted email table to clipboard for Outlook / Gmail"
               >
                 {copiedType === "html" ? (
@@ -2417,12 +2436,15 @@ export function TrainingMOMMaker({
                 type="button"
                 onClick={() => setMomPreviewTab("email")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                  "relative flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                   momPreviewTab === "email"
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "z-10 text-white"
+                    : "z-0 text-muted-foreground hover:text-foreground"
                 )}
               >
+                {momPreviewTab === "email" && (
+                  <LiquidPill id="momPreviewTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+                )}
                 <Mail className="h-3.5 w-3.5" />
                 <span>MOM Email Draft</span>
               </button>
@@ -2430,12 +2452,15 @@ export function TrainingMOMMaker({
                 type="button"
                 onClick={() => setMomPreviewTab("tables")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                  "relative flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer",
                   momPreviewTab === "tables"
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "z-10 text-white"
+                    : "z-0 text-muted-foreground hover:text-foreground"
                 )}
               >
+                {momPreviewTab === "tables" && (
+                  <LiquidPill id="momPreviewTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+                )}
                 <Table2 className="h-3.5 w-3.5" />
                 <span>Attendee &amp; Curriculum Tables</span>
                 <span

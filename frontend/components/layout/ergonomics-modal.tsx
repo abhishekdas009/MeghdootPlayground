@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { BACKDROP_MOTION, MODAL_MOTION } from "@/lib/motion";
 import {
   SlidersHorizontal,
   X,
@@ -65,11 +67,9 @@ export function ErgonomicsModal() {
     [ergonomics]
   );
 
-  if (!ergonomicsModalOpen) return null;
-
   return (
     <AnimatePresence>
-      <div
+      {ergonomicsModalOpen && <div
         className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
         role="dialog"
         aria-modal="true"
@@ -77,20 +77,15 @@ export function ErgonomicsModal() {
       >
         {/* Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          {...BACKDROP_MOTION}
           onClick={() => setErgonomicsModalOpen(false)}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm"
         />
 
         {/* Studio Modal Window */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl border border-slate-200/80 dark:border-white/15 bg-white/95 dark:bg-[#080d19]/95 backdrop-blur-3xl shadow-2xl overflow-hidden"
+          {...MODAL_MOTION}
+          className="relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-slate-200/80 dark:border-white/15 bg-white/95 dark:bg-[#080d19]/95 backdrop-blur-3xl shadow-2xl overflow-hidden"
         >
           {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-slate-200/80 dark:border-white/[0.08] bg-slate-50/60 dark:bg-white/[0.02]">
@@ -288,12 +283,13 @@ export function ErgonomicsModal() {
                         type="button"
                         onClick={() => updateVisualErgonomics({ contentWidth: w.id })}
                         className={cn(
-                          "px-2.5 py-2.5 rounded-xl border font-bold flex flex-col items-center gap-1 transition-all cursor-pointer",
+                          "relative px-2.5 py-2.5 rounded-xl border font-bold flex flex-col items-center gap-1 transition-colors cursor-pointer",
                           active
-                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                            : "bg-slate-50/70 dark:bg-white/[0.02] border-border/70 text-foreground hover:border-blue-500/40"
+                            ? "z-10 text-white border-transparent"
+                            : "z-0 bg-slate-50/70 dark:bg-white/[0.02] border-border/70 text-foreground hover:border-blue-500/40"
                         )}
                       >
+                        {active && <LiquidPill id="ergonomicsWidth" className="absolute -inset-px -z-10 rounded-xl bg-blue-600 shadow-sm" />}
                         <Icon className="h-3.5 w-3.5" />
                         <span className="text-[11px]">{w.label}</span>
                       </button>
@@ -337,12 +333,15 @@ export function ErgonomicsModal() {
                       type="button"
                       onClick={() => updateVisualErgonomics({ textScale: scale })}
                       className={cn(
-                        "py-1.5 rounded-lg border font-mono text-[11px] font-bold cursor-pointer transition-all",
+                        "relative py-1.5 rounded-lg border font-mono text-[11px] font-bold cursor-pointer transition-colors",
                         ergonomics.textScale === scale
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-background text-muted-foreground border-border/70 hover:text-foreground"
+                          ? "z-10 text-white border-transparent"
+                          : "z-0 bg-background text-muted-foreground border-border/70 hover:text-foreground"
                       )}
                     >
+                      {ergonomics.textScale === scale && (
+                        <LiquidPill id="ergonomicsTextScale" className="absolute -inset-px -z-10 rounded-lg bg-blue-600" />
+                      )}
                       {scale}%
                     </button>
                   ))}
@@ -371,12 +370,15 @@ export function ErgonomicsModal() {
                       type="button"
                       onClick={() => updateVisualErgonomics({ surfaceStyle: sf.id })}
                       className={cn(
-                        "py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-all",
+                        "relative py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors",
                         ergonomics.surfaceStyle === sf.id
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-background text-muted-foreground border-border/70 hover:text-foreground"
+                          ? "z-10 text-white border-transparent"
+                          : "z-0 bg-background text-muted-foreground border-border/70 hover:text-foreground"
                       )}
                     >
+                      {ergonomics.surfaceStyle === sf.id && (
+                        <LiquidPill id="ergonomicsSurface" className="absolute -inset-px -z-10 rounded-lg bg-blue-600" />
+                      )}
                       {sf.label}
                     </button>
                   ))}
@@ -404,12 +406,15 @@ export function ErgonomicsModal() {
                       type="button"
                       onClick={() => updateVisualErgonomics({ contrastMode: ct.id })}
                       className={cn(
-                        "py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-all",
+                        "relative py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors",
                         ergonomics.contrastMode === ct.id
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-background text-muted-foreground border-border/70 hover:text-foreground"
+                          ? "z-10 text-white border-transparent"
+                          : "z-0 bg-background text-muted-foreground border-border/70 hover:text-foreground"
                       )}
                     >
+                      {ergonomics.contrastMode === ct.id && (
+                        <LiquidPill id="ergonomicsContrast" className="absolute -inset-px -z-10 rounded-lg bg-blue-600" />
+                      )}
                       {ct.label}
                     </button>
                   ))}
@@ -438,12 +443,15 @@ export function ErgonomicsModal() {
                       type="button"
                       onClick={() => updateVisualErgonomics({ motionComfort: mo.id })}
                       className={cn(
-                        "py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-all",
+                        "relative py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors",
                         ergonomics.motionComfort === mo.id
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-background text-muted-foreground border-border/70 hover:text-foreground"
+                          ? "z-10 text-white border-transparent"
+                          : "z-0 bg-background text-muted-foreground border-border/70 hover:text-foreground"
                       )}
                     >
+                      {ergonomics.motionComfort === mo.id && (
+                        <LiquidPill id="ergonomicsMotion" className="absolute -inset-px -z-10 rounded-lg bg-blue-600" />
+                      )}
                       {mo.label}
                     </button>
                   ))}
@@ -471,12 +479,15 @@ export function ErgonomicsModal() {
                       type="button"
                       onClick={() => updateVisualErgonomics({ warmEyeCare: lvl })}
                       className={cn(
-                        "py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-all",
+                        "relative py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors",
                         ergonomics.warmEyeCare === lvl
-                          ? "bg-amber-500 text-white border-amber-500"
-                          : "bg-background text-muted-foreground border-border/70 hover:text-foreground"
+                          ? "z-10 text-white border-transparent"
+                          : "z-0 bg-background text-muted-foreground border-border/70 hover:text-foreground"
                       )}
                     >
+                      {ergonomics.warmEyeCare === lvl && (
+                        <LiquidPill id="ergonomicsWarmth" className="absolute -inset-px -z-10 rounded-lg bg-amber-500" />
+                      )}
                       {lvl === 0 ? "Off" : `${lvl}%`}
                     </button>
                   ))}
@@ -551,7 +562,7 @@ export function ErgonomicsModal() {
             </div>
           </div>
         </motion.div>
-      </div>
+      </div>}
     </AnimatePresence>
   );
 }

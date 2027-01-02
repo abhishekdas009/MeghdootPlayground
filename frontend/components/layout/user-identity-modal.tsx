@@ -22,7 +22,7 @@ import {
   type PermanentWorkspaceUser,
 } from "@/store/ui-store";
 import { cn } from "@/lib/utils";
-import { EASE_120HZ } from "@/lib/motion";
+import { BACKDROP_MOTION, MODAL_MOTION } from "@/lib/motion";
 
 type SelectableUser = CaseOwnerSummary | PermanentWorkspaceUser;
 
@@ -159,11 +159,9 @@ export function UserIdentityModal() {
     );
   };
 
-  if (!userModalOpen) return null;
-
   return (
     <AnimatePresence>
-      <div
+      {userModalOpen && <div
         className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
         role="dialog"
         aria-modal="true"
@@ -171,20 +169,15 @@ export function UserIdentityModal() {
       >
         {/* Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          {...BACKDROP_MOTION}
           onClick={dismissUserModalForSession}
-          className="fixed inset-0 bg-black/65 backdrop-blur-md transition-opacity"
+          className="fixed inset-0 bg-black/65 backdrop-blur-md"
         />
 
         {/* Modal Container */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          transition={{ duration: 0.2, ease: EASE_120HZ }}
-          className="relative w-full max-w-xl max-h-[88vh] flex flex-col rounded-3xl border border-slate-200/80 dark:border-white/15 bg-white/95 dark:bg-[#080d19]/95 backdrop-blur-2xl shadow-2xl overflow-hidden"
+          {...MODAL_MOTION}
+          className="relative w-full max-w-xl max-h-[88dvh] flex flex-col rounded-3xl border border-slate-200/80 dark:border-white/15 bg-white/95 dark:bg-[#080d19]/95 backdrop-blur-2xl shadow-2xl overflow-hidden"
           style={{
             boxShadow:
               "0 30px 80px -20px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08)",
@@ -358,7 +351,7 @@ export function UserIdentityModal() {
             </div>
           </div>
         </motion.div>
-      </div>
+      </div>}
     </AnimatePresence>
   );
 }

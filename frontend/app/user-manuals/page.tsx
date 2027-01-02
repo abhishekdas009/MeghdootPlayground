@@ -28,7 +28,8 @@ import { toast } from "sonner";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import { EASE_120HZ, MODAL_MOTION } from "@/lib/motion";
-import Tilt from "react-parallax-tilt";
+import { GlassSpotlightCard } from "@/components/ui/glass-primitives";
+import { PageOverlay } from "@/components/ui/page-overlay";
 import {
   Select,
   SelectContent,
@@ -38,6 +39,7 @@ import {
 } from "@/components/ui/select";
 import { ManualReaderDrawer, ManualItem } from "@/components/manuals/manual-reader-drawer";
 import { cn } from "@/lib/utils";
+import { CloudLoader } from "@/components/vfx/cloud-loader";
 
 const ManualThumbnail = dynamic(() => import("./manual-thumbnail"), {
   ssr: false,
@@ -317,7 +319,7 @@ export default function UserManualsPage() {
   }, [manuals, searchQuery, filterVersion]);
 
   return (
-    <div className="flex h-screen flex-col bg-transparent overflow-hidden">
+    <div className="flex h-dvh flex-col bg-transparent overflow-hidden">
       {/* ── Top Header Area ─────────────────────────────────────────────────────── */}
       <div className="relative flex shrink-0 flex-col gap-4 border-b border-slate-200/70 dark:border-white/[0.08] bg-white/55 dark:bg-[#05070e]/65 px-6 py-4 backdrop-blur-md xl:flex-row xl:items-center xl:justify-between z-20">
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px glass-shimmer-line opacity-60" />
@@ -391,8 +393,8 @@ export default function UserManualsPage() {
           {loading ? (
             <div className="flex h-64 items-center justify-center">
               <div className="flex flex-col items-center gap-3">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-sky-500/20 border-t-sky-500" />
-                <p className="text-slate-500 dark:text-slate-400 font-medium animate-pulse text-sm">
+                <CloudLoader />
+                <p className="text-slate-600 dark:text-slate-300 font-medium text-sm">
                   Loading verified manuals...
                 </p>
               </div>
@@ -432,26 +434,15 @@ export default function UserManualsPage() {
                     transition={{ duration: 0.28, delay: Math.min(i * 0.03, 0.24), ease: EASE_120HZ }}
                     className="h-full"
                   >
-                    <Tilt
-                      tiltMaxAngleX={3.5}
-                      tiltMaxAngleY={3.5}
-                      glareEnable={true}
-                      glareMaxOpacity={0.08}
-                      glareColor="white"
-                      glarePosition="all"
-                      glareBorderRadius="1.25rem"
-                      scale={1.015}
-                      transitionSpeed={1500}
+                    <GlassSpotlightCard
+                      interactive
                       className={cn(
-                        "app-card group relative flex flex-col h-full rounded-2xl overflow-hidden transition-all duration-200",
+                        "h-full cursor-default rounded-2xl",
                         isCurrentActive
                           ? "!border-sky-500/80 ring-2 ring-sky-500/35 shadow-[0_12px_36px_rgba(14,165,233,0.22)]"
                           : ""
                       )}
                     >
-                      {/* Top Specular Rim */}
-                      <div className="absolute inset-x-0 top-0 h-px glass-shimmer-line pointer-events-none z-20" />
-
                       {/* Thumbnail Area - Clickable to Read */}
                       <div
                         onClick={() => setActiveManual(manual)}
@@ -566,7 +557,7 @@ export default function UserManualsPage() {
                           )}
                         </div>
                       </div>
-                    </Tilt>
+                    </GlassSpotlightCard>
                   </motion.div>
                 );
               })}
@@ -586,6 +577,7 @@ export default function UserManualsPage() {
       </div>
 
       {/* ── Upload Modal ───────────────────────────────────────────────────────── */}
+      <PageOverlay>
       <AnimatePresence>
       {isUploadOpen && (
         <motion.div
@@ -922,6 +914,7 @@ export default function UserManualsPage() {
         </motion.div>
       )}
       </AnimatePresence>
+      </PageOverlay>
     </div>
   );
 }

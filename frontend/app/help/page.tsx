@@ -48,7 +48,8 @@ import {
   Share2,
 } from "lucide-react";
 import { GlassHero, GlassSpotlightCard } from "@/components/ui/glass-primitives";
-import { EASE_120HZ, GLASS_TAB_SPRING, PANEL_SWAP_MOTION } from "@/lib/motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { EASE_120HZ, PANEL_SWAP_MOTION } from "@/lib/motion";
 
 type HelpTab = "modules" | "faq" | "shortcuts" | "security";
 
@@ -420,9 +421,8 @@ export default function HelpPage() {
               )}
             >
               {isActive && (
-                <motion.span
-                  layoutId="helpActiveTabPill"
-                  transition={GLASS_TAB_SPRING}
+                <LiquidPill
+                  id="helpActiveTabPill"
                   className="absolute inset-0 -z-10 rounded-xl bg-gradient-to-r from-blue-600 to-sky-600 shadow-md shadow-blue-500/20"
                 />
               )}
@@ -460,9 +460,8 @@ export default function HelpPage() {
                       )}
                     >
                       {isSelected && (
-                        <motion.span
-                          layoutId="helpCategoryChipPill"
-                          transition={GLASS_TAB_SPRING}
+                        <LiquidPill
+                          id="helpCategoryChipPill"
                           className="absolute inset-0 -z-10 rounded-xl bg-gradient-to-r from-blue-600 to-sky-600"
                         />
                       )}
@@ -535,7 +534,7 @@ export default function HelpPage() {
                         </div>
 
                         {/* Pro Tip Box */}
-                        <div className="mt-4 p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-500/10 border border-sky-200/70 dark:border-sky-500/20 flex items-start gap-2.5 shadow-sm">
+                        <div className="mt-4 p-3.5 rounded-xl bg-sky-50/40 dark:bg-sky-500/10 border border-sky-200/70 dark:border-sky-500/20 flex items-start gap-2.5 shadow-sm">
                           <Lightbulb className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
                           <div className="text-xs leading-relaxed text-sky-950 dark:text-sky-200 font-medium">
                             <span className="font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider block text-[10px] mb-0.5">Pro Tip</span>

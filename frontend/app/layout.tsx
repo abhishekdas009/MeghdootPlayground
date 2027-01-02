@@ -46,6 +46,8 @@ export const viewport: Viewport = {
   themeColor: "#030305",
 };
 
+// Runs before the first paint, so people on the light theme no longer get a dark flash while the app starts
+const APPLY_SAVED_THEME = `try{if(localStorage.getItem("meghdoot-theme-v2")==="light")document.documentElement.classList.remove("dark")}catch(e){}`;
 
 export default function RootLayout({
   children,
@@ -53,11 +55,13 @@ export default function RootLayout({
   children: ReactNode;
 }) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    // data-scroll-behavior: a new page starts at its top at once, while in-page jumps still glide
+    <html lang="en" className="dark" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body
         className={`${inter.variable} bg-background font-sans text-foreground antialiased`}
         suppressHydrationWarning
       >
+        <script dangerouslySetInnerHTML={{ __html: APPLY_SAVED_THEME }} />
         <AppProviders>
           <Shell>{children}</Shell>
         </AppProviders>

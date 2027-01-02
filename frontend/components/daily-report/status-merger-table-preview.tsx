@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { LiquidBar } from "@/components/vfx/liquid-bar";
 import {
   buildStatusSummaryHtml,
   buildStatusSummaryMarkdown,
@@ -269,13 +270,7 @@ export function StatusSummaryTablePreview({
                 </td>
                 <td className={cn(cellPad, "hidden sm:table-cell")}>
                   <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-white/[0.08] overflow-hidden">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-all duration-300",
-                        getToneBarClass(row.tone)
-                      )}
-                      style={{ width: `${Math.min(100, row.percentage)}%` }}
-                    />
+                    <LiquidBar className={getToneBarClass(row.tone)} percent={row.percentage} />
                   </div>
                 </td>
               </tr>

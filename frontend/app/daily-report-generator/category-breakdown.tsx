@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import * as xlsx from "xlsx";
 import Papa from "papaparse";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
 import type { CategoryBreakdownPreferences, TableDensity } from "@/lib/daily-report-preferences";
 import { ModernCalendarPicker } from "@/components/ui/modern-calendar-picker";
@@ -1633,7 +1634,7 @@ export function CategoryBreakdownModule({
 
           <CardContent className="space-y-4 pt-4">
             {/* ── 2 MODES: CPSD and UCPG MODE SWITCHER ── */}
-            <div className="space-y-2 p-3 rounded-2xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="space-y-2 p-3 rounded-2xl bg-slate-50/35 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.08]">
               <div className="flex items-center justify-between text-xs mb-1">
                 <span className="text-[10.5px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 text-blue-500" /> Report Mode Selection:
@@ -1652,12 +1653,15 @@ export function CategoryBreakdownModule({
                     toast.info("Switched to UCPG Mode (UCPG Report)");
                   }}
                   className={cn(
-                    "flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all shadow-xs whitespace-nowrap",
+                    "relative flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-colors shadow-xs whitespace-nowrap",
                     reportMode === "UCPG"
-                      ? "bg-gradient-to-r from-blue-600 to-sky-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-sky-400/40"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-white/[0.05]"
+                      ? "z-10 text-white"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-white/[0.05]"
                   )}
                 >
+                  {reportMode === "UCPG" && (
+                    <LiquidPill id="categoryReportMode" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-blue-600 to-sky-600 shadow-md shadow-blue-500/25 ring-1 ring-sky-400/40" />
+                  )}
                   <Zap className={cn("h-4 w-4", reportMode === "UCPG" ? "text-white" : "text-sky-500")} />
                   <span>UCPG Mode</span>
                 </button>
@@ -1669,12 +1673,15 @@ export function CategoryBreakdownModule({
                     toast.info("Switched to CPSD Mode (CPSD Report)");
                   }}
                   className={cn(
-                    "flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all shadow-xs whitespace-nowrap",
+                    "relative flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-colors shadow-xs whitespace-nowrap",
                     reportMode === "CPSD"
-                      ? "bg-gradient-to-r from-blue-700 to-blue-500 text-white shadow-md shadow-blue-500/25 ring-1 ring-blue-400/40"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-white/[0.05]"
+                      ? "z-10 text-white"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-white/[0.05]"
                   )}
                 >
+                  {reportMode === "CPSD" && (
+                    <LiquidPill id="categoryReportMode" className="absolute inset-0 -z-10 rounded-lg bg-gradient-to-r from-blue-700 to-blue-500 shadow-md shadow-blue-500/25 ring-1 ring-blue-400/40" />
+                  )}
                   <Building2 className={cn("h-4 w-4", reportMode === "CPSD" ? "text-sky-200" : "text-blue-500")} />
                   <span>CPSD Mode</span>
                 </button>
@@ -2223,12 +2230,15 @@ export function CategoryBreakdownModule({
                   type="button"
                   onClick={() => setPreviewTab("summary")}
                   className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0",
+                    "relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0",
                     previewTab === "summary"
-                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/25"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      ? "z-10 text-white"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   )}
                 >
+                  {previewTab === "summary" && (
+                    <LiquidPill id="categoryPreviewTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-sm shadow-blue-500/25" />
+                  )}
                   <Table className="h-3.5 w-3.5 shrink-0" />
                   <span>Summary Table</span>
                 </button>
@@ -2237,12 +2247,15 @@ export function CategoryBreakdownModule({
                     type="button"
                     onClick={() => setPreviewTab("sheet")}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0",
+                      "relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0",
                       previewTab === "sheet"
-                        ? "bg-blue-600 text-white shadow-sm shadow-blue-500/25"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                        ? "z-10 text-white"
+                        : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                     )}
                   >
+                    {previewTab === "sheet" && (
+                      <LiquidPill id="categoryPreviewTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-sm shadow-blue-500/25" />
+                    )}
                     <FileSpreadsheet className="h-3.5 w-3.5 text-sky-400 shrink-0" />
                     <span>Pasted Sheet</span>
                     {parsed.rawRows && parsed.rawRows.length > 1 && (
@@ -2256,12 +2269,15 @@ export function CategoryBreakdownModule({
                   type="button"
                   onClick={() => setPreviewTab("markup")}
                   className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0",
+                    "relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0",
                     previewTab === "markup"
-                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/25"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      ? "z-10 text-white"
+                      : "z-0 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   )}
                 >
+                  {previewTab === "markup" && (
+                    <LiquidPill id="categoryPreviewTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-sm shadow-blue-500/25" />
+                  )}
                   <Code2 className="h-3.5 w-3.5 shrink-0" />
                   <span>HTML &amp; Markup</span>
                 </button>
@@ -2748,7 +2764,7 @@ export function CategoryBreakdownModule({
                                     type="button"
                                     onClick={() => toggleExcludeCategory(row.category)}
                                     title="Exclude from summary"
-                                    className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500 transition-opacity p-0.5"
+                                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-slate-400 hover:text-red-500 transition-opacity p-0.5"
                                   >
                                     <EyeOff className="h-3 w-3" />
                                   </button>
@@ -2905,7 +2921,7 @@ export function CategoryBreakdownModule({
                         </div>
                         <div className="h-2 w-full bg-slate-200/70 dark:bg-white/[0.06] rounded-full overflow-hidden">
                           <div
-                            className="h-full rounded-full transition-all duration-500"
+                            className="h-full rounded-full transition-[width] duration-500"
                             style={{
                               width: `${r.percentage}%`,
                               backgroundColor: currentTheme.accentColor,

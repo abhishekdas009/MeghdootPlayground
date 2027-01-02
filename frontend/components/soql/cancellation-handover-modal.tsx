@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageOverlay } from "@/components/ui/page-overlay";
 import {
   classifyTicketPrefix,
   isStatusCanceled,
@@ -10,7 +11,9 @@ import {
   type NamoAlgo2Result,
   type NonNamoAlgo3Result,
 } from "@/lib/cancellation-algo";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
 import { cn } from "@/lib/utils";
+import { riseFromPress } from "@/lib/vfx-bus";
 import { toast } from "sonner";
 import {
   Copy,
@@ -356,12 +359,14 @@ export function CancellationHandoverModal({
   };
 
   return (
+    <PageOverlay>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-950 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
+        ref={riseFromPress}
+        className="modal-rise relative w-full max-w-5xl rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-950 shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5 sm:p-6 border-b border-border/70 dark:border-white/[0.08] flex items-center justify-between gap-4 bg-muted/20 dark:bg-white/[0.02]">
@@ -454,10 +459,13 @@ export function CancellationHandoverModal({
               type="button"
               onClick={() => setActiveTab("tickets")}
               className={cn(
-                "px-3 py-1 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                activeTab === "tickets" ? "bg-blue-600 text-white shadow-xs" : "text-muted-foreground hover:text-foreground"
+                "relative px-3 py-1 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
+                activeTab === "tickets" ? "z-10 text-white" : "z-0 text-muted-foreground hover:text-foreground"
               )}
             >
+              {activeTab === "tickets" && (
+                <LiquidPill id="cancellationHandoverTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+              )}
               <Users className="h-3.5 w-3.5 shrink-0" />
               <span>All Tickets Explorer ({allTicketsWithCategory.length})</span>
             </button>
@@ -465,10 +473,13 @@ export function CancellationHandoverModal({
               type="button"
               onClick={() => setActiveTab("teams")}
               className={cn(
-                "px-3 py-1 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                activeTab === "teams" ? "bg-blue-600 text-white shadow-xs" : "text-muted-foreground hover:text-foreground"
+                "relative px-3 py-1 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
+                activeTab === "teams" ? "z-10 text-white" : "z-0 text-muted-foreground hover:text-foreground"
               )}
             >
+              {activeTab === "teams" && (
+                <LiquidPill id="cancellationHandoverTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+              )}
               <MessageSquare className="h-3.5 w-3.5 shrink-0" />
               <span>Teams / Slack</span>
             </button>
@@ -476,10 +487,13 @@ export function CancellationHandoverModal({
               type="button"
               onClick={() => setActiveTab("email")}
               className={cn(
-                "px-3 py-1 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0",
-                activeTab === "email" ? "bg-blue-600 text-white shadow-xs" : "text-muted-foreground hover:text-foreground"
+                "relative px-3 py-1 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
+                activeTab === "email" ? "z-10 text-white" : "z-0 text-muted-foreground hover:text-foreground"
               )}
             >
+              {activeTab === "email" && (
+                <LiquidPill id="cancellationHandoverTab" className="absolute inset-0 -z-10 rounded-lg bg-blue-600 shadow-xs" />
+              )}
               <Mail className="h-3.5 w-3.5 shrink-0" />
               <span>Email Report</span>
             </button>
@@ -724,5 +738,6 @@ export function CancellationHandoverModal({
         </div>
       </div>
     </div>
+    </PageOverlay>
   );
 }

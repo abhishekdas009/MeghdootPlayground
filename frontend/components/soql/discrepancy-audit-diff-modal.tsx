@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { quoteCSVCell } from "@/lib/parsers";
 import { type DiscrepancyDiffItem, downloadTextFile } from "@/lib/soql-generator-utils";
 import { cn } from "@/lib/utils";
+import { riseFromPress } from "@/lib/vfx-bus";
 import { toast } from "sonner";
 import { AlertTriangle, Check, Copy, Download, FileSearch, GitCompare, Search, Terminal, X } from "lucide-react";
 
@@ -92,7 +93,8 @@ export function DiscrepancyAuditDiffModal({
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
       <div
-        className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-3xl border border-border/80 dark:border-white/[0.12] bg-background dark:bg-[#07090e] shadow-[0_25px_70px_rgba(0,0,0,0.6)] overflow-hidden"
+        ref={riseFromPress}
+        className="modal-rise w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 dark:border-white/[0.12] bg-background dark:bg-[#07090e] shadow-[0_25px_70px_rgba(0,0,0,0.6)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5 sm:p-6 border-b border-border/70 dark:border-white/[0.08] flex items-center justify-between gap-4 bg-muted/20 dark:bg-white/[0.02]">

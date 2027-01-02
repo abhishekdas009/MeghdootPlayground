@@ -323,8 +323,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   // Wallpaper & Background Atmosphere
   wallpaperId:
     typeof window !== "undefined"
-      ? window.localStorage.getItem("meghdoot_wallpaper_id") || "aurora"
-      : "aurora",
+      ? window.localStorage.getItem("meghdoot_wallpaper_id") || "living-sky"
+      : "living-sky",
   wallpaperOpacity:
     typeof window !== "undefined"
       ? parseFloat(window.localStorage.getItem("meghdoot_wallpaper_opacity") || "0.85")

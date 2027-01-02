@@ -12,6 +12,8 @@ import { SOQLWorkflowStepper, type SOQLWorkflowStep } from "@/components/soql/so
 import { StatPill } from "@/components/soql/stat-pill";
 import { TemplatePicker } from "@/components/soql/template-picker";
 import { cardContainerVariants, cardItemVariants } from "@/components/soql/soql-motion";
+import { LiquidPill } from "@/components/vfx/liquid-pill";
+import { EASE_120HZ } from "@/lib/motion";
 import { type ChildDetailsDispatchTab } from "@/components/soql/child-details-dispatch-card";
 import {
   buildChildDetailsEmailHtml,
@@ -2249,7 +2251,7 @@ AND Ticket_Numbers__c IN (
             size="sm"
             onClick={triggerGenerate}
             disabled={isAssetTransfer && ASSET_TRANSFER_MAINTENANCE}
-            className="bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold shadow-md shadow-sky-500/20 h-9 px-5 rounded-xl transition-all hover:-translate-y-0.5 disabled:hover:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed gap-2 text-xs border border-sky-400/30"
+            className="bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold shadow-md shadow-sky-500/20 h-9 px-5 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed gap-2 text-xs border border-sky-400/30"
           >
             <PlayCircle className="h-4 w-4 fill-white/20" /> Generate SOQL
           </Button>
@@ -2291,39 +2293,24 @@ AND Ticket_Numbers__c IN (
             <motion.button
               key={shortcut.id}
               onClick={() => handleTemplateChange(shortcut.id)}
-              whileHover={{ scale: 1.025, y: -1 }}
-              whileTap={{ scale: 0.95 }}
               className={cn(
-                "group p-2.5 rounded-xl flex items-center justify-center gap-2 border relative overflow-hidden cursor-pointer transition-all duration-200 min-w-0",
+                "group p-2.5 rounded-xl flex items-center justify-center gap-2 border relative cursor-pointer transition-all duration-200 min-w-0",
                 isActive
                   ? "z-10 border-transparent text-white shadow-lg shadow-blue-500/30"
                   : "z-0 border-slate-200/90 bg-gradient-to-b from-white via-slate-50/90 to-slate-100/70 hover:from-white hover:to-slate-100/90 hover:border-slate-300 dark:border-white/[0.08] dark:bg-gradient-to-b dark:from-white/[0.07] dark:via-white/[0.03] dark:to-transparent dark:hover:from-white/[0.12] dark:hover:via-white/[0.05] dark:hover:border-white/[0.18] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               )}
             >
               {isActive && (
-                <>
-                  <motion.div
-                    layoutId="activePresetGlow"
-                    className="absolute -inset-1 rounded-xl bg-gradient-to-r from-sky-400/40 via-blue-600/35 to-blue-700/40 blur-md pointer-events-none opacity-60 dark:opacity-75 z-0"
-                    transition={{ type: "spring", stiffness: 420, damping: 28 }}
-                  />
-                  <motion.div
-                    layoutId="activePresetIndicator"
-                    className="absolute inset-0 rounded-xl z-0 pointer-events-none bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 shadow-md"
-                    transition={{ type: "spring", stiffness: 420, damping: 28 }}
-                  />
-                  <motion.div
-                    layoutId="activePresetRim"
-                    className="absolute inset-x-3 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-white/80 to-transparent pointer-events-none z-10"
-                    transition={{ type: "spring", stiffness: 420, damping: 28 }}
-                  />
-                </>
+                <LiquidPill
+                  id="activePresetIndicator"
+                  className="absolute inset-0 rounded-xl z-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 shadow-md"
+                />
               )}
 
               <div className="relative z-10 flex items-center justify-center gap-2.5 min-w-0">
                 <motion.div
                   animate={isActive ? { scale: [1, 1.25, 1], rotate: [0, -8, 0] } : { scale: 1, rotate: 0 }}
-                  transition={{ type: "spring", stiffness: 450, damping: 18 }}
+                  transition={{ duration: 0.4, ease: EASE_120HZ }}
                   className="shrink-0 flex items-center justify-center"
                 >
                   {shortcut.icon === "FileWarning" && (
@@ -2472,9 +2459,8 @@ AND Ticket_Numbers__c IN (
                           )}
                         >
                           {isSelected && (
-                            <motion.div
-                              layoutId="activeCancellationTypeBadge"
-                              transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                            <LiquidPill
+                              id="activeCancellationTypeBadge"
                               className="absolute inset-0 bg-gradient-to-r from-sky-400 via-blue-600 to-blue-700 rounded-lg shadow-md z-[-1] border border-sky-300/40"
                               style={{
                                 boxShadow:

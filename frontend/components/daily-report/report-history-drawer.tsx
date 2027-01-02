@@ -22,8 +22,10 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import { PageOverlay } from "@/components/ui/page-overlay";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
+import { BACKDROP_MOTION, DRAWER_MOTION } from "@/lib/motion";
 
 interface ReportHistoryDrawerProps {
   isOpen: boolean;
@@ -51,6 +53,15 @@ export function ReportHistoryDrawer({
     }
   }, [isOpen]);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isOpen, onClose]);
+
   const handleClearHistory = () => {
     if (typeof window !== "undefined") {
       localStorage.removeItem("meghdoot_daily_report_history_v1");
@@ -67,15 +78,18 @@ export function ReportHistoryDrawer({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <PageOverlay>
+    <AnimatePresence>
+      {isOpen && <motion.div
+        {...BACKDROP_MOTION}
+        className="fixed inset-0 z-50 flex items-center justify-end bg-black/60 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Daily report history"
+      >
       <motion.div
-        initial={{ x: 100, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        exit={{ x: 100, opacity: 0 }}
-        transition={{ type: "spring", stiffness: 350, damping: 30 }}
+        {...DRAWER_MOTION}
         className="w-full max-w-md h-full bg-white dark:bg-[#080b12] border-l border-border/80 shadow-2xl flex flex-col overflow-hidden"
       >
         {/* ── Header ──────────────────────────────────────────────────────────── */}
@@ -225,6 +239,8 @@ export function ReportHistoryDrawer({
           </div>
         )}
       </motion.div>
-    </div>
+      </motion.div>}
+    </AnimatePresence>
+    </PageOverlay>
   );
 }

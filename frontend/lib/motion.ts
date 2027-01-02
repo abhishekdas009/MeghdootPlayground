@@ -4,6 +4,8 @@
  * and standard 60Hz displays with fluid cubic-bezier and spring physics.
  */
 
+import { pressOffset } from "@/lib/vfx-bus";
+
 // Apple ProMotion fluid cubic-bezier curve (instant initial velocity + silky decelerating ease)
 export const EASE_120HZ = [0.16, 1, 0.3, 1] as const;
 
@@ -34,23 +36,49 @@ export const PAGE_MOTION = {
   },
 };
 
-// Modal / Dialog scale & fade motion preset
+const MODAL_AT_REST = "perspective(1200px) translate3d(0px, 0px, 0px) rotateX(0deg) scale(1, 1)";
+
+// Modal / Dialog: a sheet of glass arriving from depth. It leaves faster than it came.
 export const MODAL_MOTION = {
-  initial: { opacity: 0, scale: 0.97, y: 8 },
-  animate: { opacity: 1, scale: 1, y: 0 },
-  exit: { opacity: 0, scale: 0.97, y: 6 },
-  transition: {
-    duration: 0.16,
-    ease: EASE_120HZ,
+  // globals.css holds [data-rise] still when the user asked for calm motion
+  "data-rise": "",
+  // Read when a dialog mounts: it comes out of the button that was just pressed, a little squashed
+  get initial() {
+    const { x, y } = pressOffset();
+    return {
+      opacity: 0,
+      transform: `perspective(1200px) translate3d(${Math.round(x * 0.16)}px, ${Math.round(y * 0.16 + 16)}px, -120px) rotateX(-4deg) scale(0.97, 0.91)`,
+    };
   },
+  animate: {
+    opacity: 1,
+    transform: MODAL_AT_REST,
+    // A leftover 3D transform keeps the dialog on its own layer and softens its text
+    transitionEnd: { transform: "none" },
+    transition: {
+      opacity: { duration: 0.18, ease: EASE_120HZ },
+      transform: { type: "spring" as const, bounce: 0.2, duration: 0.5 },
+    },
+  },
+  exit: {
+    opacity: 0,
+    transform: [MODAL_AT_REST, "perspective(1200px) translate3d(0px, 8px, -50px) rotateX(-2deg) scale(0.99, 0.97)"],
+    transition: { duration: 0.16, ease: EASE_120HZ },
+  },
+};
+
+// Scrim behind a modal
+export const BACKDROP_MOTION = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: { duration: 0.22, ease: EASE_120HZ } },
+  exit: { opacity: 0, transition: { duration: 0.16, ease: EASE_120HZ } },
 };
 
 // Drawer / Slide-over sheet motion preset
 export const DRAWER_MOTION = {
-  initial: { x: "100%", opacity: 0.4 },
-  animate: { x: 0, opacity: 1 },
-  exit: { x: "100%", opacity: 0 },
-  transition: SPRING_120HZ,
+  initial: { x: "100%" },
+  animate: { x: 0, transition: { type: "spring" as const, bounce: 0, duration: 0.42 } },
+  exit: { x: "100%", transition: { duration: 0.24, ease: EASE_120HZ } },
 };
 
 // Segmented tab slider spring (shared across all glass tab bars)
@@ -67,21 +95,23 @@ export const STAGGER_CONTAINER = {
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.02,
+      staggerChildren: 0.035,
       delayChildren: 0,
     },
   },
 };
 
 export const STAGGER_ITEM = {
-  hidden: { opacity: 0, y: 8, scale: 0.992 },
+  hidden: { opacity: 0, y: 12, scale: 0.985 },
   show: {
     opacity: 1,
     y: 0,
     scale: 1,
     transition: {
-      duration: 0.18,
-      ease: EASE_120HZ,
+      type: "spring" as const,
+      bounce: 0.12,
+      duration: 0.42,
+      opacity: { duration: 0.18, ease: EASE_120HZ },
     },
   },
 };
